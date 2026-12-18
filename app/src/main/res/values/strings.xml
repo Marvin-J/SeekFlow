@@ -25,12 +25,29 @@
     <string name="label_threshold">阈值 (¥)</string>
     <string name="threshold_hint">例如 10</string>
     <string name="threshold_desc">当余额低于设定阈值时，通过通知提醒你。留空则不提醒。</string>
+    <string name="label_monthly_budget">月度预算 (¥)</string>
+    <string name="monthly_budget_hint">例如 100</string>
+    <string name="monthly_budget_desc">用于概览页的「本月预算」进度条，留空则不显示进度。</string>
+    <string name="btn_top_up">充值</string>
+    <string name="budget_title">本月预算</string>
+    <string name="budget_used_percent">已用 %d%%</string>
+    <string name="budget_time_percent">本月已过 %d%%</string>
+    <string name="budget_unset">未设置本月预算，点此去设置</string>
+    <string name="budget_usage">已用 ¥%1$s / ¥%2$s</string>
+    <string name="budget_remaining">剩余 ¥%s</string>
+    <string name="budget_over">超支 ¥%s</string>
+    <string name="token_breakdown_title">Token 拆分</string>
+    <string name="alert_history_title">最近告警</string>
+    <string name="alert_history_count">共 %d 条</string>
+    <string name="alert_history_empty">暂无告警记录</string>
+    <string name="alert_history_threshold">阈值 ¥%s</string>
     <string name="btn_save">保存</string>
     <string name="title_usage">使用说明</string>
     <string name="usage_text">API Key 用于查询账户余额，可在 platform.deepseek.com/api_keys 创建或复制。\n\nUser Token 用于查询每日用量明细。登录 platform.deepseek.com 后打开浏览器开发者工具，在 Console 中执行：\n\nlocalStorage.getItem(\'userToken\')\n\n复制返回值并粘贴到上方输入框。</string>
     <string name="title_language">语言</string>
     <string name="btn_show">显示</string>
     <string name="btn_hide">隐藏</string>
+    <string name="btn_close">关闭</string>
 
     <!-- Balance Card -->
     <string name="balance_title">账户余额</string>
@@ -46,6 +63,13 @@
     <!-- Daily Bar Chart -->
     <string name="chart_consumption_trend">消耗趋势</string>
     <string name="chart_total">合计</string>
+    <string name="chart_swipe_hint">左右拖动查看更早的日期</string>
+    <string name="chart_recent_days">近 %d 天</string>
+
+    <!-- Year Trend -->
+    <string name="year_trend_title">全年趋势</string>
+    <string name="year_trend_total">合计 ¥%s</string>
+    <string name="year_month_label">%d月</string>
 
     <!-- Balance Forecast -->
     <string name="forecast_title">余额预估</string>
@@ -61,6 +85,53 @@
     <string name="trend_total">合计 ¥%s</string>
     <string name="trend_daily_avg">日均 ¥%s</string>
     <string name="trend_peak">峰值 %s ¥%s</string>
+    <string name="trend_expand">全屏查看</string>
+    <string name="range_this_week">本周</string>
+    <string name="range_last_week">上周</string>
+    <string name="range_this_month">本月</string>
+    <string name="range_last_month">上月</string>
+    <string name="range_year">本年</string>
+    <string name="range_all">全部</string>
+    <string name="trend_title_this_week">本周趋势</string>
+    <string name="trend_title_last_week">上周趋势</string>
+    <string name="trend_title_this_month">本月趋势</string>
+    <string name="trend_title_last_month">上月趋势</string>
+    <string name="trend_title_year">本年趋势</string>
+    <string name="trend_title_all">全部趋势</string>
+    <string name="metric_cost">消耗金额</string>
+    <string name="metric_requests">请求次数</string>
+    <string name="trend_total_count">合计 %s 次</string>
+    <string name="trend_daily_avg_count">日均 %s 次</string>
+    <string name="trend_peak_count">峰值 %s %s 次</string>
+    <string name="token_split_title">Token 拆分</string>
+    <string name="token_split_requests">请求 %d 次</string>
+    <string name="token_split_cache_hit">输入 · 缓存命中</string>
+    <string name="token_split_cache_miss">输入 · 未命中</string>
+    <string name="token_split_output">输出</string>
+    <string name="token_split_empty">所选区间暂无数据</string>
+    <string name="title_history">历史数据</string>
+    <string name="history_desc">本地会永久保留每天的用量记录（不清库），可导出为 CSV 备份或自行分析。</string>
+    <string name="btn_export_csv">导出 CSV</string>
+    <string name="export_done">已导出 %d 条记录</string>
+    <string name="export_failed">导出失败，请重试</string>
+    <string name="btn_probe">接口探测</string>
+    <string name="btn_auto_sync_keys">自动同步 Key 用量</string>
+    <string name="btn_import_csv">导入用量 CSV</string>
+    <string name="import_csv_hint">App 会自动通过官方导出接口同步按 Key 用量；也可手动导入官方 amount*.csv 作为补充。重复导入会覆盖同一天同一 Key 的数据。</string>
+    <string name="import_failed">导入失败，请检查文件</string>
+    <string name="import_zip_hint">这是官方导出的压缩包，请先解压，再选择里面的 amount*.csv</string>
+    <string name="import_no_rows">未识别到数据行，表头为：%s</string>
+    <string name="import_done">已导入 %d 条 Key 用量</string>
+    <string name="key_usage_title">按 API Key</string>
+    <string name="project_usage_title">按项目</string>
+    <string name="project_usage_empty">暂无项目数据，先同步或用官方 CSV 导入</string>
+    <string name="key_usage_count">共 %d 个</string>
+    <string name="key_usage_empty">还没有数据，去设置里导入官方 amount CSV</string>
+    <string name="key_usage_line">%1$d 次 · %2$s tokens</string>
+    <string name="probe_title">接口探测结果</string>
+    <string name="probe_running">正在请求平台接口，请稍候…</string>
+    <string name="probe_copy">复制</string>
+    <string name="probe_copied">已复制到剪贴板</string>
 
     <!-- Model Pie Chart -->
     <string name="pie_title">模型占比</string>

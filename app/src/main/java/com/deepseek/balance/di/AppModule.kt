@@ -8,6 +8,7 @@ import androidx.room.Room
 import com.deepseek.balance.data.api.DeepSeekApi
 import com.deepseek.balance.data.api.PlatformApi
 import com.deepseek.balance.data.db.AppDatabase
+import com.deepseek.balance.data.db.KeyUsageDao
 import com.deepseek.balance.data.db.UsageDao
 import dagger.Module
 import dagger.Provides
@@ -105,6 +106,12 @@ object AppModule {
             context,
             AppDatabase::class.java,
             "deepseek_balance.db"
+        ).addMigrations(
+            AppDatabase.MIGRATION_1_2,
+            AppDatabase.MIGRATION_2_3,
+            AppDatabase.MIGRATION_3_4,
+            AppDatabase.MIGRATION_4_5,
+            AppDatabase.MIGRATION_5_6
         ).build()
     }
 
@@ -112,6 +119,12 @@ object AppModule {
     @Singleton
     fun provideUsageDao(db: AppDatabase): UsageDao {
         return db.usageDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideKeyUsageDao(db: AppDatabase): KeyUsageDao {
+        return db.keyUsageDao()
     }
 
     @Provides

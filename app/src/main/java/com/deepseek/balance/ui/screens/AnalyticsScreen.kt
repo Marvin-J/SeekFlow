@@ -1,6 +1,7 @@
 ﻿package com.deepseek.balance.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,8 +30,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,10 +39,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.deepseek.balance.R
+import com.deepseek.balance.ui.components.AlertHistoryCard
 import com.deepseek.balance.ui.components.BalanceForecast
-import com.deepseek.balance.ui.components.ModelPieChart
+import com.deepseek.balance.ui.components.KeyUsageCard
+import com.deepseek.balance.ui.components.ProjectUsageCard
 import com.deepseek.balance.ui.components.RefreshAnimation
 import com.deepseek.balance.ui.components.TrendLineChart
 
@@ -52,33 +57,14 @@ fun AnalyticsScreen(
     val state by viewModel.state.collectAsState()
 
     LaunchedEffect(Unit) {
-        viewModel.refreshIfNotLoaded()
+        viewModel.refreshLocal()
     }
 
-    if (state.isLoading) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.White),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                RefreshAnimation(size = 52.dp)
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    stringResource(R.string.loading_analytics_data),
-                    color = Color(0xFF666666),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    } else {
-        val pullRefreshState = rememberPullToRefreshState()
+    val pullRefreshState = rememberPullToRefreshState()
 
-        PullToRefreshBox(
-            isRefreshing = state.isRefreshing,
-            onRefresh = { viewModel.refresh() },
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = { viewModel.refresh() },
             state = pullRefreshState,
             indicator = {
                 val fraction = pullRefreshState.distanceFraction.coerceIn(0f, 1f)
@@ -156,10 +142,98 @@ fun AnalyticsScreen(
                     avgDailyCost = state.avgDailyCost
                 )
 
-                TrendLineChart(dailyData = state.trendData)
+                MetricChips(
+                    selected = state.metric,
+                    onSelect = { viewModel.setMetric(it) }
+                )
 
-                ModelPieChart(modelCosts = state.modelCosts)
+                TrendRangeChips(
+                    selected = state.trendRange,
+                    onSelect = { viewModel.setTrendRange(it) }
+                )
+
+                TrendLineChart(
+                    dailyData = if (state.metric == ChartMetric.REQUESTS) {
+                        state.requestData
+                    } else {
+                        state.trendData
+                    },
+                    startDate = state.trendRange.bounds()?.first,
+                    endDate = state.trendRange.bounds()?.second,
+                    isCount = state.metric == ChartMetric.REQUESTS,
+                    title = when (state.trendRange) {
+                        TrendRange.THIS_WEEK -> stringResource(R.string.trend_title_this_week)
+                        TrendRange.LAST_WEEK -> stringResource(R.string.trend_title_last_week)
+                        TrendRange.THIS_MONTH -> stringResource(R.string.trend_title_this_month)
+                        TrendRange.LAST_MONTH -> stringResource(R.string.trend_title_last_month)
+                        TrendRange.THIS_YEAR -> stringResource(R.string.trend_title_year)
+                        TrendRange.ALL -> stringResource(R.string.trend_title_all)
+                    }
+                )
+
+                KeyUsageCard(items = state.keySummaries)
+
+                ProjectUsageCard(items = state.projectSummaries)
+
+                AlertHistoryCard(alerts = state.alerts)
             }
+        }
+}
+
+/** 趋势图指标切换：金额 / 请求次数 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MetricChips(
+    selected: ChartMetric,
+    onSelect: (ChartMetric) -> Unit
+) {
+    val options = listOf(
+        ChartMetric.COST to stringResource(R.string.metric_cost),
+        ChartMetric.REQUESTS to stringResource(R.string.metric_requests)
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (metric, label) ->
+            FilterChip(
+                selected = metric == selected,
+                onClick = { onSelect(metric) },
+                label = { Text(label, fontSize = 12.sp) }
+            )
+        }
+    }
+}
+
+/** 趋势图时间范围切换 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrendRangeChips(
+    selected: TrendRange,
+    onSelect: (TrendRange) -> Unit
+) {
+    val options = listOf(
+        TrendRange.THIS_WEEK to stringResource(R.string.range_this_week),
+        TrendRange.LAST_WEEK to stringResource(R.string.range_last_week),
+        TrendRange.THIS_MONTH to stringResource(R.string.range_this_month),
+        TrendRange.LAST_MONTH to stringResource(R.string.range_last_month),
+        TrendRange.THIS_YEAR to stringResource(R.string.range_year),
+        TrendRange.ALL to stringResource(R.string.range_all)
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (range, label) ->
+            FilterChip(
+                selected = range == selected,
+                onClick = { onSelect(range) },
+                label = { Text(label, fontSize = 12.sp) }
+            )
         }
     }
 }

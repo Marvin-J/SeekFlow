@@ -1,17 +1,11 @@
-﻿package com.deepseek.balance.data.worker
+package com.deepseek.balance.data.worker
 
-import android.content.ComponentName
 import android.content.Context
-import android.appwidget.AppWidgetManager
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.deepseek.balance.R
 import com.deepseek.balance.data.repository.UsageRepository
-import com.deepseek.balance.ui.widget.BalanceWidgetLarge
-import com.deepseek.balance.ui.widget.BalanceWidgetMedium
 import com.deepseek.balance.ui.widget.BalanceWidgetProvider
-import com.deepseek.balance.ui.widget.BalanceWidgetSmall
 import com.deepseek.balance.ui.widget.WidgetDataCache
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -33,31 +27,17 @@ class WidgetRefreshWorker @AssistedInject constructor(
             val today = dateFormat.format(System.currentTimeMillis())
             val month = monthFormat.format(System.currentTimeMillis())
 
-            val balanceResult = repository.refreshAndRecord()
-            val totalBalance = balanceResult.getOrNull()
-                ?.balanceInfos?.firstOrNull()?.totalBalance ?: "0.00"
-            val dailyCost = repository.getDailyCost(today)
-            val monthlyCost = repository.getMonthlyCost(month)
+            // 拉取失败时为 null：保留小组件上原有的余额，不要覆盖成 0.00
+            val totalBalance = repository.refreshAndRecord()
+                .getOrNull()?.balanceInfos?.firstOrNull()?.totalBalance
 
             widgetDataCache.saveBalanceData(
                 totalBalance = totalBalance,
-                dailyCost = String.format("%.2f", dailyCost),
-                monthlyCost = String.format("%.2f", monthlyCost)
+                dailyCost = String.format("%.2f", repository.getDailyCost(today)),
+                monthlyCost = String.format("%.2f", repository.getMonthlyCost(month))
             )
 
-            val appWidgetManager = AppWidgetManager.getInstance(appContext)
-            val widgetConfigs = listOf(
-                BalanceWidgetSmall::class.java to R.layout.widget_balance,
-                BalanceWidgetMedium::class.java to R.layout.widget_balance_medium,
-                BalanceWidgetLarge::class.java to R.layout.widget_balance_large
-            )
-            for ((cls, layoutId) in widgetConfigs) {
-                val ids = appWidgetManager.getAppWidgetIds(ComponentName(appContext, cls))
-                val labels = layoutId == R.layout.widget_balance_medium
-                for (id in ids) {
-                    BalanceWidgetProvider.updateAppWidget(appContext, appWidgetManager, id, layoutId, labels)
-                }
-            }
+            BalanceWidgetProvider.refreshAll(appContext)
 
             Result.success()
         } catch (e: Exception) {

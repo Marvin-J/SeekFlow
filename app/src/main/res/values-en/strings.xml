@@ -46,6 +46,12 @@
     <!-- Daily Bar Chart -->
     <string name="chart_consumption_trend">Usage Trend</string>
     <string name="chart_total">Total</string>
+    <string name="chart_recent_days">Last %d days</string>
+    <string name="range_this_week">This week</string>
+    <string name="range_last_week">Last week</string>
+    <string name="range_this_month">This month</string>
+    <string name="range_last_month">Last month</string>
+    <string name="range_year">This year</string>
 
     <!-- Balance Forecast -->
     <string name="forecast_title">Balance Forecast</string>

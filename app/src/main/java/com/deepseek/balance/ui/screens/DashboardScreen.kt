@@ -48,7 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.deepseek.balance.R
 import com.deepseek.balance.ui.components.BalanceCard
 import com.deepseek.balance.ui.components.DailyBarChart
-import com.deepseek.balance.ui.components.ModelTokenRow
+import com.deepseek.balance.ui.components.MonthlyBudgetCard
+import com.deepseek.balance.ui.components.YearTrendChart
 import com.deepseek.balance.ui.components.RefreshAnimation
 
 @Composable
@@ -66,7 +67,11 @@ fun DashboardScreen(
         if (!state.hasApiKey) {
             EmptyDashboard(onNavigateToSettings = onNavigateToSettings)
         } else {
-            DashboardContent(state = state, onRefresh = { viewModel.refresh() })
+            DashboardContent(
+                state = state,
+                onRefresh = { viewModel.refresh() },
+                onSetBudget = onNavigateToSettings
+            )
         }
     }
 }
@@ -75,28 +80,12 @@ fun DashboardScreen(
 @Composable
 private fun DashboardContent(
     state: DashboardState,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onSetBudget: () -> Unit
 ) {
-    if (state.isLoading) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                RefreshAnimation(size = 52.dp)
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    stringResource(R.string.loading_refreshing),
-                    color = Color(0xFF666666),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    } else {
-        val pullRefreshState = rememberPullToRefreshState()
+    val pullRefreshState = rememberPullToRefreshState()
 
-        PullToRefreshBox(
+    PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = onRefresh,
             state = pullRefreshState,
@@ -150,7 +139,7 @@ private fun DashboardContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HeaderBar(onRefresh = onRefresh)
@@ -168,24 +157,20 @@ private fun DashboardContent(
                     isLoading = false
                 )
 
-                val maxTokens = maxOf(state.flashTokens, state.proTokens, 1L)
-                ModelTokenRow(
-                    modelName = "V4 Flash",
-                    tokens = state.flashTokens,
-                    progress = state.flashTokens.toFloat() / maxTokens,
-                    accent = Color(0xFF19C9FF)
-                )
-                ModelTokenRow(
-                    modelName = "V4 Pro",
-                    tokens = state.proTokens,
-                    progress = state.proTokens.toFloat() / maxTokens,
-                    accent = Color(0xFFB84DFF)
+                DailyBarChart(dailyData = state.dailyData)
+
+                MonthlyBudgetCard(
+                    monthlyCost = state.monthlyCost.toDoubleOrNull() ?: 0.0,
+                    budget = state.monthlyBudget,
+                    onSetBudget = onSetBudget
                 )
 
-                DailyBarChart(dailyData = state.dailyData)
+                YearTrendChart(
+                    monthlyCosts = state.yearlyCosts,
+                    chartHeight = 88.dp
+                )
             }
         }
-    }
 }
 
 @Composable
@@ -198,7 +183,7 @@ private fun HeaderBar(onRefresh: () -> Unit) {
             Image(
                 painter = painterResource(R.drawable.ic_seekflow_signal),
                 contentDescription = "SeekFlow logo",
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(38.dp)
             )
         }
         Spacer(Modifier.width(3.dp))
@@ -211,8 +196,13 @@ private fun HeaderBar(onRefresh: () -> Unit) {
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onRefresh) {
-            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.loading_refreshing), tint = Color(0xFF333333))
+        IconButton(onClick = onRefresh, modifier = Modifier.size(38.dp)) {
+            Icon(
+                Icons.Default.Refresh,
+                contentDescription = stringResource(R.string.loading_refreshing),
+                tint = Color(0xFF333333),
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

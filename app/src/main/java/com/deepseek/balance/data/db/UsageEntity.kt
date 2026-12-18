@@ -12,6 +12,8 @@ data class UsageEntity(
     val model: String,
     val inputTokens: Long = 0,
     val outputTokens: Long = 0,
+    val cacheHitTokens: Long = 0,
+    val requestCount: Long = 0,
     val totalTokens: Long = 0,
     val costAmount: Double = 0.0
 )

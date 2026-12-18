@@ -13,17 +13,21 @@ class WidgetDataCache @Inject constructor(
     private val prefs: SharedPreferences
         get() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * 保存小组件展示数据；传 null 表示该字段保持上一次的值，
+     * 避免刷新失败时把已有余额覆盖成 0.00。
+     */
     fun saveBalanceData(
-        totalBalance: String,
-        dailyCost: String,
-        monthlyCost: String
+        totalBalance: String?,
+        dailyCost: String?,
+        monthlyCost: String?
     ) {
-        prefs.edit()
-            .putString(KEY_BALANCE, totalBalance)
-            .putString(KEY_DAILY_COST, dailyCost)
-            .putString(KEY_MONTHLY_COST, monthlyCost)
-            .putLong(KEY_LAST_UPDATE, System.currentTimeMillis())
-            .apply()
+        val editor = prefs.edit()
+        if (totalBalance != null) editor.putString(KEY_BALANCE, totalBalance)
+        if (dailyCost != null) editor.putString(KEY_DAILY_COST, dailyCost)
+        if (monthlyCost != null) editor.putString(KEY_MONTHLY_COST, monthlyCost)
+        editor.putLong(KEY_LAST_UPDATE, System.currentTimeMillis())
+        editor.apply()
     }
 
     fun getBalanceData(): WidgetBalanceData {

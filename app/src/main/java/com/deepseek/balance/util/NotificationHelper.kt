@@ -9,7 +9,6 @@ import androidx.core.app.NotificationManagerCompat
 import com.deepseek.balance.R
 
 object NotificationHelper {
-
     private const val CHANNEL_ID = "balance_alert"
     private const val CHANNEL_NAME = "余额预警"
     private const val CHANNEL_DESC = "当账户余额低于设定阈值时发出提醒"
@@ -26,6 +25,9 @@ object NotificationHelper {
     }
 
     fun showBalanceAlert(context: Context, currentBalance: String, threshold: String) {
+        // 无论是否成功弹出通知，都记录一条告警历史
+        AlertHistoryStore.append(context, currentBalance, threshold)
+
         val nm = NotificationManagerCompat.from(context)
         // 检查是否有通知权限（Android 13+）
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

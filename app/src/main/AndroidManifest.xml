@@ -16,6 +16,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/Theme.DeepseekBalance">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -27,6 +28,42 @@
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
             tools:node="remove" />
+
+        <receiver
+            android:name=".ui.widget.BalanceWidgetTiny"
+            android:exported="true"
+            android:label="SeekFlow 1×1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_balance_info_tiny" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.BalanceWidgetToday"
+            android:exported="true"
+            android:label="SeekFlow 2×1 余额+今日">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_balance_info_today" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.BalanceWidgetQuad"
+            android:exported="true"
+            android:label="SeekFlow 2×2 余额+消耗">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_balance_info_quad" />
+        </receiver>
 
         <receiver
             android:name=".ui.widget.BalanceWidgetSmall"

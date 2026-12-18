@@ -79,6 +79,28 @@ interface UsageDao {
         ORDER BY date ASC
     """)
     suspend fun getDailyCostListSince(fromDate: String): List<DailyUsageSummary>
+
+    /** 全量每日汇总（长期留存的历史，不限时间） */
+    @Query("""
+        SELECT date, SUM(totalTokens) as totalTokens, SUM(costAmount) as costAmount
+        FROM usage_records
+        GROUP BY date
+        ORDER BY date ASC
+    """)
+    suspend fun getAllDailyCosts(): List<DailyUsageSummary>
+
+    /** 全量原始记录（导出 CSV 用） */
+    @Query("SELECT * FROM usage_records ORDER BY date ASC, model ASC")
+    suspend fun getAllRecords(): List<UsageEntity>
+
+    /** 全量每日请求次数 */
+    @Query("""
+        SELECT date, SUM(requestCount) as requestCount
+        FROM usage_records
+        GROUP BY date
+        ORDER BY date ASC
+    """)
+    suspend fun getAllDailyRequests(): List<DailyRequest>
 }
 
 /** 每日汇总 */
@@ -93,4 +115,10 @@ data class ModelCostSummary(
     val model: String,
     val costAmount: Double,
     val totalTokens: Long
+)
+
+/** 每日请求次数 */
+data class DailyRequest(
+    val date: String,
+    val requestCount: Long
 )

@@ -3,6 +3,8 @@ package com.deepseek.balance.ui.screens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Dashboard
@@ -14,10 +16,8 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.deepseek.balance.R
+import kotlinx.coroutines.launch
 
 data class TabItem(
     val title: String,
@@ -39,7 +40,9 @@ fun MainTabScreen() {
         TabItem(stringResource(R.string.tab_analytics), Icons.Default.BarChart),
         TabItem(stringResource(R.string.tab_settings), Icons.Default.Settings)
     )
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val scope = rememberCoroutineScope()
+
     Scaffold(
         containerColor = Color.White,
         bottomBar = {
@@ -49,8 +52,10 @@ fun MainTabScreen() {
             ) {
                 tabs.forEachIndexed { index, tab ->
                     NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        selected = pagerState.currentPage == index,
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                        },
                         icon = { Icon(tab.icon, contentDescription = tab.title) },
                         label = { Text(tab.title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
                         colors = NavigationBarItemDefaults.colors(
@@ -70,15 +75,24 @@ fun MainTabScreen() {
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (selectedTab) {
-                0 -> DashboardScreen(
-                    onNavigateToSettings = { selectedTab = 2 }
-                )
-                1 -> AnalyticsScreen()
-                2 -> SettingsScreen(
-                    onBack = null,
-                    onSaveSuccess = { selectedTab = 0 }
-                )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                when (page) {
+                    0 -> DashboardScreen(
+                        onNavigateToSettings = {
+                            scope.launch { pagerState.animateScrollToPage(2) }
+                        }
+                    )
+                    1 -> AnalyticsScreen()
+                    2 -> SettingsScreen(
+                        onBack = null,
+                        onSaveSuccess = {
+                            scope.launch { pagerState.animateScrollToPage(0) }
+                        }
+                    )
+                }
             }
         }
     }

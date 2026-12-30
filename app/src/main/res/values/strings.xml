@@ -45,6 +45,7 @@
     <string name="title_usage">使用说明</string>
     <string name="usage_text">API Key 用于查询账户余额，可在 platform.deepseek.com/api_keys 创建或复制。\n\nUser Token 用于查询每日用量明细。登录 platform.deepseek.com 后打开浏览器开发者工具，在 Console 中执行：\n\nlocalStorage.getItem(\'userToken\')\n\n复制返回值并粘贴到上方输入框。</string>
     <string name="title_language">语言</string>
+    <string name="settings_version">版本 %1$s</string>
     <string name="btn_show">显示</string>
     <string name="btn_hide">隐藏</string>
     <string name="btn_close">关闭</string>
@@ -53,6 +54,7 @@
     <string name="balance_title">账户余额</string>
     <string name="balance_available">可用</string>
     <string name="balance_daily">当日消耗</string>
+    <string name="balance_weekly">本周消耗</string>
     <string name="balance_monthly">本月消耗</string>
 
     <!-- Chat -->

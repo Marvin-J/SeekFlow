@@ -19,10 +19,20 @@ object AlertHistoryStore {
         val threshold: String
     )
 
+    /** 同一阈值 24 小时内只记录一条，避免余额持续偏低时反复刷屏 */
+    private const val DEDUPE_WINDOW_MS = 24L * 60 * 60 * 1000
+
     fun append(context: Context, balance: String, threshold: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val list = read(context).toMutableList()
-        list.add(0, Entry(System.currentTimeMillis(), balance, threshold))
+
+        val now = System.currentTimeMillis()
+        val last = list.firstOrNull()
+        if (last != null && last.threshold == threshold && now - last.time < DEDUPE_WINDOW_MS) {
+            return
+        }
+
+        list.add(0, Entry(now, balance, threshold))
 
         val json = JSONArray()
         list.take(MAX_ENTRIES).forEach { entry ->

@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token (проверка использования)</string>
     <string name="label_threshold">Порог (¥)</string>
     <string name="threshold_hint">например 10</string>
-    <string name="threshold_desc">Получать уведомление, когда баланс ниже порога. Оставьте пустым, чтобы отключить.</string>
+    <string name="threshold_desc">Получать уведомление, когда баланс ниже порога.</string>
     <string name="btn_save">Сохранить</string>
     <string name="title_usage">Инструкция</string>
     <string name="usage_text">API Key используется для проверки баланса аккаунта. Создайте или скопируйте его на platform.deepseek.com/api_keys.\n\nUser Token используется для просмотра ежедневной статистики использования. Войдите в platform.deepseek.com, откройте инструменты разработчика браузера и выполните в консоли:\n\nlocalStorage.getItem(\'userToken\')\n\nСкопируйте возвращённое значение и вставьте его в поле выше.</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">Баланс</string>
     <string name="balance_available">Доступно</string>
     <string name="balance_daily">Сегодня</string>
+    <string name="balance_weekly">На этой неделе</string>
     <string name="balance_monthly">В этом месяце</string>
 
     <!-- Chat -->

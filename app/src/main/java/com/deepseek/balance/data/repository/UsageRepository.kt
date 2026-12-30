@@ -316,6 +316,10 @@ class UsageRepository @Inject constructor(
     /** all daily costs kept in local db (unbounded history) */
     suspend fun getAllDailyCosts(): List<DailyUsageSummary> = usageDao.getAllDailyCosts()
 
+    /** 按月汇总的消耗（预算执行记录用） */
+    suspend fun getMonthlyCostTotals(): List<com.deepseek.balance.data.db.MonthlyCostTotal> =
+        usageDao.getMonthlyCostTotals()
+
     /** all raw records for CSV export */
     suspend fun getAllRecords(): List<UsageEntity> = usageDao.getAllRecords()
 
@@ -796,12 +800,13 @@ class UsageRepository @Inject constructor(
         return usageDao.getModelCostSince(fromDate)
     }
 
-    /** 鑾峰彇鏃ュ潎娑堣€?*/
+    /** 近 days 天（含今天）的日均消耗；口径与趋势图一致（含 balance-delta 补差），按自然天数平均 */
     suspend fun getAvgDailyCost(days: Int = 7): Double {
         val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -days)
+        cal.add(Calendar.DAY_OF_YEAR, -(days - 1))
         val fromDate = dateFormat.format(cal.time)
-        return usageDao.getAvgDailyCostSince(fromDate)
+        val list = usageDao.getDailyCostListSince(fromDate)
+        return list.sumOf { it.costAmount } / days
     }
 
 }

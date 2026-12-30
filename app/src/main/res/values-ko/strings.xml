@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token (사용량 조회)</string>
     <string name="label_threshold">임계값 (¥)</string>
     <string name="threshold_hint">예: 10</string>
-    <string name="threshold_desc">잔액이 설정한 임계값보다 낮아지면 알림을 보냅니다. 비워두면 알리지 않습니다.</string>
+    <string name="threshold_desc">잔액이 설정한 임계값보다 낮아지면 알림을 보냅니다.</string>
     <string name="btn_save">저장</string>
     <string name="title_usage">사용 방법</string>
     <string name="usage_text">API Key는 계정 잔액 조회에 사용됩니다. platform.deepseek.com/api_keys에서 생성하거나 복사하세요.\n\nUser Token은 일별 사용량 조회에 사용됩니다. platform.deepseek.com에 로그인한 후 브라우저 개발자 도구를 열고 Console에서 다음을 실행하세요:\n\nlocalStorage.getItem(\'userToken\')\n\n반환된 값을 복사하여 위 입력란에 붙여넣으세요.</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">계정 잔액</string>
     <string name="balance_available">사용 가능</string>
     <string name="balance_daily">오늘 소비</string>
+    <string name="balance_weekly">이번 주 소비</string>
     <string name="balance_monthly">이번 달 소비</string>
 
     <!-- Chat -->

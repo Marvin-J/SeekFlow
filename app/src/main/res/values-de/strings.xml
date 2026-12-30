@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token (Nutzung abfragen)</string>
     <string name="label_threshold">Schwellwert (¥)</string>
     <string name="threshold_hint">z.B. 10</string>
-    <string name="threshold_desc">Benachrichtigung, wenn das Guthaben unter den Schwellwert fällt. Leer lassen zum Deaktivieren.</string>
+    <string name="threshold_desc">Benachrichtigung, wenn das Guthaben unter den Schwellwert fällt.</string>
     <string name="btn_save">Speichern</string>
     <string name="title_usage">Anleitung</string>
     <string name="usage_text">Der API Key wird zur Abfrage des Kontoguthabens verwendet. Erstellen oder kopieren Sie einen unter platform.deepseek.com/api_keys.\n\nDer User Token wird zur Abfrage der täglichen Nutzungsdetails verwendet. Melden Sie sich bei platform.deepseek.com an, öffnen Sie die Entwicklertools des Browsers und führen Sie in der Konsole aus:\n\nlocalStorage.getItem(\'userToken\')\n\nKopieren Sie den Rückgabewert und fügen Sie ihn in das obige Eingabefeld ein.</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">Guthaben</string>
     <string name="balance_available">Verfügbar</string>
     <string name="balance_daily">Heute</string>
+    <string name="balance_weekly">Diese Woche</string>
     <string name="balance_monthly">Dieser Monat</string>
 
     <!-- Chat -->

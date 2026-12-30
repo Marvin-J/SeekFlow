@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token (xem lượng dùng)</string>
     <string name="label_threshold">Ngưỡng (¥)</string>
     <string name="threshold_hint">vd. 10</string>
-    <string name="threshold_desc">Nhận thông báo khi số dư dưới ngưỡng. Để trống để tắt.</string>
+    <string name="threshold_desc">Nhận thông báo khi số dư dưới ngưỡng.</string>
     <string name="btn_save">Lưu</string>
     <string name="title_usage">Hướng Dẫn</string>
     <string name="usage_text">API Key dùng để kiểm tra số dư tài khoản. Tạo hoặc sao chép tại platform.deepseek.com/api_keys.\n\nUser Token dùng để xem chi tiết sử dụng hàng ngày. Đăng nhập platform.deepseek.com, mở công cụ phát triển trình duyệt và chạy trong Console:\n\nlocalStorage.getItem(\'userToken\')\n\nSao chép giá trị trả về và dán vào ô nhập phía trên.</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">Số Dư</string>
     <string name="balance_available">Khả dụng</string>
     <string name="balance_daily">Hôm nay</string>
+    <string name="balance_weekly">Tuần này</string>
     <string name="balance_monthly">Tháng này</string>
 
     <!-- Chat -->

@@ -7,6 +7,7 @@ import com.deepseek.balance.data.db.KeyUsageSummary
 import com.deepseek.balance.data.db.ProjectUsageSummary
 import com.deepseek.balance.data.repository.UsageRepository
 import com.deepseek.balance.util.AlertHistoryStore
+import com.deepseek.balance.util.BudgetHistoryStore
 import com.deepseek.balance.util.DataRefreshBus
 import com.deepseek.balance.ui.widget.WidgetDataCache
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 import javax.inject.Inject
 
@@ -62,6 +64,13 @@ enum class ChartMetric {
     REQUESTS
 }
 
+/** 某个月的预算执行情况 */
+data class BudgetExecution(
+    val month: String,
+    val budget: Double,
+    val cost: Double
+)
+
 data class AnalyticsState(
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -74,7 +83,8 @@ data class AnalyticsState(
     val metric: ChartMetric = ChartMetric.COST,
     val keySummaries: List<KeyUsageSummary> = emptyList(),
     val projectSummaries: List<ProjectUsageSummary> = emptyList(),
-    val alerts: List<AlertHistoryStore.Entry> = emptyList()
+    val alerts: List<AlertHistoryStore.Entry> = emptyList(),
+    val budgetExecutions: List<BudgetExecution> = emptyList()
 )
 
 @HiltViewModel
@@ -98,6 +108,55 @@ class AnalyticsViewModel @Inject constructor(
     /** 每日请求次数（复用 DailyUsageSummary，totalTokens 字段承载次数） */
     private var requestHistory: List<DailyUsageSummary> = emptyList()
 
+    /**
+     * 从 App 安装那个月开始，逐月汇总预算执行情况；
+     * 某个月没有单独设置预算就沿用上个月的（最早未设置时用已知最早预算），最新月份排在最前。
+     */
+    private suspend fun buildBudgetExecutions(): List<BudgetExecution> {
+        val budgetMap = BudgetHistoryStore.read(context).toMutableMap()
+        if (budgetMap.isEmpty()) {
+            // 老版本升级上来、还没触发过保存：用当前设置的预算补一条当月记录
+            val current = context.getSharedPreferences("whale_prefs", Context.MODE_PRIVATE)
+                .getString("monthly_budget", null)
+                ?.toDoubleOrNull() ?: 0.0
+            if (current > 0.0) budgetMap[YearMonth.now().toString()] = current
+        }
+        if (budgetMap.isEmpty()) return emptyList()
+
+        val spendMap = runCatching {
+            repository.getMonthlyCostTotals().associate { it.month to it.cost }
+        }.getOrElse { emptyMap() }
+
+        val installMonth = runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            YearMonth.from(java.time.Instant.ofEpochMilli(info.firstInstallTime)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+        }.getOrNull() ?: YearMonth.now()
+
+        val end = YearMonth.now()
+        val start = if (installMonth.isAfter(end)) end else installMonth
+
+        val result = mutableListOf<BudgetExecution>()
+        var carriedBudget = budgetMap[budgetMap.keys.minOrNull().orEmpty()] ?: 0.0
+        var cursor = start
+        while (!cursor.isAfter(end)) {
+            val key = cursor.toString()
+            val budget = budgetMap[key]?.takeIf { it > 0.0 } ?: carriedBudget
+            if (budget > 0.0) {
+                carriedBudget = budget
+                result.add(
+                    BudgetExecution(
+                        month = key,
+                        budget = budget,
+                        cost = spendMap[key] ?: 0.0
+                    )
+                )
+            }
+            cursor = cursor.plusMonths(1)
+        }
+        return result.reversed()
+    }
+
     /** 从本地库读上次已记录的数据（不发网络请求），用于打开页面立即有内容 */
     private suspend fun loadLocalData() {
         dailyHistory = repository.getAllDailyCosts()
@@ -108,12 +167,13 @@ class AnalyticsViewModel @Inject constructor(
                 costAmount = it.requestCount.toDouble()
             )
         }
-        val avgDailyCost = repository.getAvgDailyCost(7)
+        val avgDailyCost = repository.getAvgDailyCost(14)
         val cached = widgetDataCache.getBalanceData()
         val balance = cached.totalBalance.toDoubleOrNull() ?: 0.0
         val range = _state.value.trendRange
         val keySummaries = repository.getKeySummary(range.startDate(), range.endDate())
         val projectSummaries = repository.getProjectSummary(range.startDate(), range.endDate())
+        val budgetExecutions = buildBudgetExecutions()
         _state.update { current ->
             current.copy(
                 balance = if (balance > 0.0) balance else current.balance,
@@ -123,7 +183,8 @@ class AnalyticsViewModel @Inject constructor(
                 requestData = filterTrend(requestHistory, current.trendRange),
                 keySummaries = keySummaries,
                 projectSummaries = projectSummaries,
-                alerts = AlertHistoryStore.read(context)
+                alerts = AlertHistoryStore.read(context),
+                budgetExecutions = budgetExecutions
             )
         }
     }
@@ -199,7 +260,7 @@ class AnalyticsViewModel @Inject constructor(
                 runCatching { repository.ensureYearHistory() }
 
                 // 获取分析数据
-                val avgDailyCost = repository.getAvgDailyCost(7)
+                val avgDailyCost = repository.getAvgDailyCost(14)
                 val daysRemaining = if (avgDailyCost > 0.0001) (balance / avgDailyCost).toInt() else 0
                 val trendData = repository.getAllDailyCosts()
                 dailyHistory = trendData
@@ -214,6 +275,7 @@ class AnalyticsViewModel @Inject constructor(
                 val range = _state.value.trendRange
                 val keySummaries = repository.getKeySummary(range.startDate(), range.endDate())
                 val projectSummaries = repository.getProjectSummary(range.startDate(), range.endDate())
+                val budgetExecutions = buildBudgetExecutions()
 
                 hasLoaded = true
                 _state.update { current ->
@@ -227,7 +289,8 @@ class AnalyticsViewModel @Inject constructor(
                         requestData = filterTrend(requestHistory, current.trendRange),
                         keySummaries = keySummaries,
                         projectSummaries = projectSummaries,
-                        alerts = AlertHistoryStore.read(context)
+                        alerts = AlertHistoryStore.read(context),
+                        budgetExecutions = budgetExecutions
                     )
                 }
             } catch (e: Exception) {

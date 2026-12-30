@@ -19,8 +19,8 @@ interface UsageDao {
     @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records WHERE date = :date")
     suspend fun getDailyCost(date: String): Double
 
-    /** 查询指定月份的总消耗 */
-    @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records WHERE month = :month")
+    /** 查询指定月份的总消耗；按 date 前缀统计，兼容量为空的旧记录，口径与全年趋势一致 */
+    @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records WHERE date LIKE :month || '-%'")
     suspend fun getMonthlyCost(month: String): Double
 
     /** 查询指定日期指定模型的token总量 */
@@ -62,14 +62,6 @@ interface UsageDao {
     """)
     suspend fun getModelCostSince(fromDate: String): List<ModelCostSummary>
 
-    /** 计算日均消耗 */
-    @Query("""
-        SELECT COALESCE(SUM(costAmount), 0.0) / MAX(1, COUNT(DISTINCT date))
-        FROM usage_records
-        WHERE date >= :fromDate AND model != 'balance-delta'
-    """)
-    suspend fun getAvgDailyCostSince(fromDate: String): Double
-
     /** 查询每天的消耗（用于趋势图，包含balance-delta） */
     @Query("""
         SELECT date, SUM(totalTokens) as totalTokens, SUM(costAmount) as costAmount
@@ -101,6 +93,15 @@ interface UsageDao {
         ORDER BY date ASC
     """)
     suspend fun getAllDailyRequests(): List<DailyRequest>
+
+    /** 按月汇总消耗（用于预算执行记录，全量历史） */
+    @Query("""
+        SELECT substr(date, 1, 7) AS month, COALESCE(SUM(costAmount), 0.0) AS cost
+        FROM usage_records
+        GROUP BY month
+        ORDER BY month ASC
+    """)
+    suspend fun getMonthlyCostTotals(): List<MonthlyCostTotal>
 }
 
 /** 每日汇总 */
@@ -121,4 +122,10 @@ data class ModelCostSummary(
 data class DailyRequest(
     val date: String,
     val requestCount: Long
+)
+
+/** 每月消耗汇总（"yyyy-MM"） */
+data class MonthlyCostTotal(
+    val month: String,
+    val cost: Double
 )

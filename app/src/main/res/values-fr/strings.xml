@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token (consulter usage)</string>
     <string name="label_threshold">Seuil (¥)</string>
     <string name="threshold_hint">ex. 10</string>
-    <string name="threshold_desc">Recevez une notification lorsque le solde passe sous le seuil. Laissez vide pour désactiver.</string>
+    <string name="threshold_desc">Recevez une notification lorsque le solde passe sous le seuil.</string>
     <string name="btn_save">Enregistrer</string>
     <string name="title_usage">Mode d\'emploi</string>
     <string name="usage_text">API Key sert à consulter le solde du compte. Créez ou copiez-en une sur platform.deepseek.com/api_keys.\n\nUser Token sert à consulter les détails d\'utilisation quotidiens. Connectez-vous à platform.deepseek.com, ouvrez les outils de développement du navigateur, et exécutez dans la Console :\n\nlocalStorage.getItem(\'userToken\')\n\nCopiez la valeur retournée et collez-la dans le champ ci-dessus.</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">Solde</string>
     <string name="balance_available">Disponible</string>
     <string name="balance_daily">Aujourd\'hui</string>
+    <string name="balance_weekly">Cette semaine</string>
     <string name="balance_monthly">Ce mois</string>
 
     <!-- Chat -->

@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token (kullanım sorgula)</string>
     <string name="label_threshold">Eşik (¥)</string>
     <string name="threshold_hint">ör. 10</string>
-    <string name="threshold_desc">Bakiye eşiğin altına düştüğünde bildirim al. Devre dışı bırakmak için boş bırak.</string>
+    <string name="threshold_desc">Bakiye eşiğin altına düştüğünde bildirim al.</string>
     <string name="btn_save">Kaydet</string>
     <string name="title_usage">Kullanım Kılavuzu</string>
     <string name="usage_text">API Key, hesap bakiyesini sorgulamak için kullanılır. platform.deepseek.com/api_keys adresinde oluşturun veya kopyalayın.\n\nUser Token, günlük kullanım detaylarını sorgulamak için kullanılır. platform.deepseek.com\'a giriş yapın, tarayıcı geliştirici araçlarını açın ve Konsol\'da şunu çalıştırın:\n\nlocalStorage.getItem(\'userToken\')\n\nDönen değeri kopyalayıp yukarıdaki alana yapıştırın.</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">Bakiye</string>
     <string name="balance_available">Kullanılabilir</string>
     <string name="balance_daily">Bugün</string>
+    <string name="balance_weekly">Bu Hafta</string>
     <string name="balance_monthly">Bu Ay</string>
 
     <!-- Chat -->

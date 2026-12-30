@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token（使用量照会）</string>
     <string name="label_threshold">しきい値 (¥)</string>
     <string name="threshold_hint">例：10</string>
-    <string name="threshold_desc">残高がしきい値を下回ったら通知します。空欄の場合は通知しません。</string>
+    <string name="threshold_desc">残高がしきい値を下回ったら通知します。</string>
     <string name="btn_save">保存</string>
     <string name="title_usage">使い方</string>
     <string name="usage_text">API Key はアカウント残高の照会に使います。platform.deepseek.com/api_keys で作成またはコピーしてください。\n\nUser Token は日別使用量の照会に使います。platform.deepseek.com にログイン後、ブラウザの開発者ツールを開き、Console で以下を実行してください：\n\nlocalStorage.getItem(\'userToken\')\n\n返却値をコピーして上の入力欄に貼り付けてください。</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">アカウント残高</string>
     <string name="balance_available">利用可能</string>
     <string name="balance_daily">本日の消費</string>
+    <string name="balance_weekly">今週の消費</string>
     <string name="balance_monthly">今月の消費</string>
 
     <!-- Chat -->

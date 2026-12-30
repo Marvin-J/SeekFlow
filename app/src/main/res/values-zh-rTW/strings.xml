@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token（查詢用量）</string>
     <string name="label_threshold">閾值 (¥)</string>
     <string name="threshold_hint">例如 10</string>
-    <string name="threshold_desc">當餘額低於設定閾值時，透過通知提醒你。留空則不提醒。</string>
+    <string name="threshold_desc">當餘額低於設定閾值時，透過通知提醒你。</string>
     <string name="btn_save">儲存</string>
     <string name="title_usage">使用說明</string>
     <string name="usage_text">API Key 用於查詢帳戶餘額，可在 platform.deepseek.com/api_keys 建立或複製。\n\nUser Token 用於查詢每日用量明細。登入 platform.deepseek.com 後開啟瀏覽器開發者工具，在 Console 中執行：\n\nlocalStorage.getItem(\'userToken\')\n\n複製回傳值並貼到上方輸入框。</string>
@@ -36,6 +36,7 @@
     <string name="balance_title">帳戶餘額</string>
     <string name="balance_available">可用</string>
     <string name="balance_daily">當日消耗</string>
+    <string name="balance_weekly">本週消耗</string>
     <string name="balance_monthly">本月消耗</string>
 
     <!-- Chat -->

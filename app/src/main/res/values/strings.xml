@@ -24,7 +24,7 @@
     <string name="label_user_token">User Token（查询用量）</string>
     <string name="label_threshold">阈值 (¥)</string>
     <string name="threshold_hint">例如 10</string>
-    <string name="threshold_desc">当余额低于设定阈值时，通过通知提醒你。留空则不提醒。</string>
+    <string name="threshold_desc">当余额低于设定阈值时，通过通知提醒你。</string>
     <string name="label_monthly_budget">月度预算 (¥)</string>
     <string name="monthly_budget_hint">例如 100</string>
     <string name="monthly_budget_desc">用于概览页的「本月预算」进度条，留空则不显示进度。</string>
@@ -41,6 +41,12 @@
     <string name="alert_history_count">共 %d 条</string>
     <string name="alert_history_empty">暂无告警记录</string>
     <string name="alert_history_threshold">阈值 ¥%s</string>
+    <string name="alert_info_title">什么是最近告警</string>
+    <string name="alert_info_desc">「最近告警」记录的是余额低于设置页「阈值」时的提醒历史：触发时间、当时的余额、当时的阈值。\n\n它用于复盘余额见底的时间点，判断消耗速度是否变快；即使系统通知权限被关闭，记录仍会保留。同一阈值 24 小时内只记录一条，避免反复刷屏。\n\n阈值留空则不会产生告警记录。</string>
+    <string name="budget_exec_title">预算执行</string>
+    <string name="budget_exec_count">共 %d 个月</string>
+    <string name="budget_exec_empty">在设置里填写月度预算后，会从当月开始记录每月的预算执行情况。</string>
+    <string name="budget_exec_month">%1$s年%2$s月</string>
     <string name="btn_save">保存</string>
     <string name="title_usage">使用说明</string>
     <string name="usage_text">API Key 用于查询账户余额，可在 platform.deepseek.com/api_keys 创建或复制。\n\nUser Token 用于查询每日用量明细。登录 platform.deepseek.com 后打开浏览器开发者工具，在 Console 中执行：\n\nlocalStorage.getItem(\'userToken\')\n\n复制返回值并粘贴到上方输入框。</string>

@@ -64,6 +64,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.deepseek.balance.R
 import com.deepseek.balance.data.repository.UsageRepository
+import com.deepseek.balance.util.BudgetHistoryStore
 import com.deepseek.balance.util.DataRefreshBus
 import com.deepseek.balance.util.LanguageOption
 import com.deepseek.balance.util.findLanguageByCode
@@ -394,6 +395,17 @@ fun SettingsScreen(
                         .putString("balance_threshold", threshold)
                         .putString("monthly_budget", monthlyBudget)
                         .apply()
+                    // 记录本月预算，供分析页「预算执行」按月回看
+                    monthlyBudget.trim().toDoubleOrNull()?.let { value ->
+                        if (value > 0.0) {
+                            val now = java.time.LocalDate.now()
+                            BudgetHistoryStore.record(
+                                context,
+                                String.format("%04d-%02d", now.year, now.monthValue),
+                                value
+                            )
+                        }
+                    }
                     viewModel.save(onSaveSuccess ?: onBack ?: {})
                 },
                 modifier = Modifier.fillMaxWidth(),

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.deepseek.balance.R
 import com.deepseek.balance.ui.components.AlertHistoryCard
+import com.deepseek.balance.ui.components.BudgetExecutionCard
 import com.deepseek.balance.ui.components.BalanceForecast
 import com.deepseek.balance.ui.components.KeyUsageCard
 import com.deepseek.balance.ui.components.ProjectUsageCard
@@ -176,6 +177,8 @@ fun AnalyticsScreen(
                 ProjectUsageCard(items = state.projectSummaries)
 
                 AlertHistoryCard(alerts = state.alerts)
+
+                BudgetExecutionCard(executions = state.budgetExecutions)
             }
         }
 }

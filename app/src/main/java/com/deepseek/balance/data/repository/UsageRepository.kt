@@ -50,6 +50,12 @@ class UsageRepository @Inject constructor(
         val KEY_KEY_SYNC_ATTEMPTED = booleanPreferencesKey("key_sync_attempted")
         val KEY_KEY_EXPORT_SYNCED = booleanPreferencesKey("key_export_synced")
         val KEY_KEY_SYNC_AT = longPreferencesKey("key_sync_at")
+        val KEY_LAST_REFRESH_DATE = stringPreferencesKey("last_refresh_date")
+        val KEY_LAST_REFRESH_AT = longPreferencesKey("last_refresh_at")
+        val KEY_TOTAL_COST = stringPreferencesKey("total_cost")
+        val KEY_TOTAL_COST_DAY = stringPreferencesKey("total_cost_day")
+        val KEY_DAY_BASELINE = stringPreferencesKey("day_baseline")
+        val KEY_DAY_BASELINE_DATE = stringPreferencesKey("day_baseline_date")
 
         const val MODEL_FLASH = "deepseek-v4-flash"
         const val MODEL_PRO = "deepseek-v4-pro"
@@ -57,6 +63,9 @@ class UsageRepository @Inject constructor(
 
         /** 官方月度总额与逐日明细对不上时的「差额补记」行，用于保证当日/本月金额与官方一致 */
         const val MODEL_MONTH_RESIDUAL = "month-residual"
+
+        /** 旧版本用余额差值估算当日消耗留下的记录，可能与官方逐日费用重复 */
+        const val MODEL_BALANCE_DELTA = "balance-delta"
     }
 
     // 日期字符串统一由 java.time 生成：不可变、线程安全。
@@ -208,8 +217,11 @@ class UsageRepository @Inject constructor(
                 }
             }
 
-            // 官方已给出这些天的真实费用，差额补记行就不需要了，避免重复计入
-            datesWithRealCost.forEach { usageDao.deleteResidual(it) }
+            // 官方已给出这些天的真实费用，差额补记行 / 旧版余额差额行都不需要了，避免重复计入
+            datesWithRealCost.forEach { date ->
+                usageDao.deleteResidual(date)
+                usageDao.deleteByDateAndModel(date, MODEL_BALANCE_DELTA)
+            }
 
             if (!costAvailable) {
                 return@withLock Result.failure(Exception("Failed to fetch usage cost: ${costResp.msg}"))
@@ -221,38 +233,90 @@ class UsageRepository @Inject constructor(
     }
 
     /**
-     * 官方「本月消费」与逐日明细的差额补记到当天。
+     * 用官方「累计总消费」（total_costs）反推当天花费。
      *
-     * 官方 usage/cost 的当天数据存在结算延迟（常见表现：token 已经统计到，但费用当天一直是 0，
-     * 官网「今天」卡片却已经有金额）。这里用 get_user_summary 的本月累计消费反推当天金额：
-     * 当月总额 − 除今天以外各日已记录费用 = 今天的金额。
+     * usage/cost 的逐日分桶按 UTC 零点切，跨零点会把今天 0–8 点的费用算到昨天；
+     * 逐日金额以官方导出为准已修正，但导出不含当天，所以当天只能靠累计值求差：
+     * 今天花费 = 当前累计总消费 − 今天零点前的累计（官方导出历史合计，取较大者兜底）。
      */
-    private suspend fun applyTodayCostFromMonthTotal(monthTotal: Double, endpointMonthTotal: Double) {
-        if (monthTotal <= 0.0) return
-        // 口径校验：接口逐日合计不应大于官方月度总额，差太多说明单位/币种不一致，直接跳过
-        if (endpointMonthTotal > 0.0 && monthTotal < endpointMonthTotal * 0.5) return
-
+    private suspend fun applyTodayCostFromTotalCost(totalCost: Double) {
         val today = todayStr()
-        val month = monthOf(today)
-        // 官方当天费用已经结算，就不再补记（补记行本身不计入这里）
-        if (usageDao.getDailyCostExcludingResidual(today) > 0.005) {
-            usageDao.deleteResidual(today)
-            return
+        val snapshot = dataStore.data.first()
+
+        var baseline = snapshot[KEY_DAY_BASELINE]
+            ?.toDoubleOrNull()
+            ?.takeIf { snapshot[KEY_DAY_BASELINE_DATE] == today }
+
+        if (baseline == null) {
+            val exportBaseline = runCatching { keyUsageDao.getCostBefore(today) }.getOrDefault(0.0)
+            val lastCost = snapshot[KEY_TOTAL_COST]?.toDoubleOrNull()
+            val lastDay = snapshot[KEY_TOTAL_COST_DAY]
+            val yesterday = java.time.LocalDate.now().minusDays(1).toString()
+
+            // 取两个候选里较大的那个，避免导出/快照滞后导致今天被多算
+            baseline = listOfNotNull(
+                exportBaseline.takeIf { it > 0.0 && it <= totalCost },
+                lastCost.takeIf { lastCost != null && (lastDay == today || lastDay == yesterday) && lastCost!! <= totalCost }
+            ).maxOrNull() ?: totalCost
+
+            dataStore.edit {
+                it[KEY_DAY_BASELINE] = baseline.toString()
+                it[KEY_DAY_BASELINE_DATE] = today
+            }
         }
 
-        val otherDays = usageDao.getMonthCostExcluding(month, today)
-        val residual = monthTotal - otherDays
-        if (residual <= 0.005 || residual > monthTotal) return
+        val todayCost = (totalCost - baseline).coerceAtLeast(0.0)
+        val settledToday = usageDao.getDailyCostExcludingResidual(today)
 
-        // 每次刷新都按最新总额重算，当天继续产生的用量能实时反映出来
         usageDao.deleteResidual(today)
+        val unsettled = todayCost - settledToday
+        if (unsettled > 0.005) {
+            usageDao.insert(
+                UsageEntity(
+                    timestamp = System.currentTimeMillis(),
+                    date = today,
+                    month = monthOf(today),
+                    model = MODEL_MONTH_RESIDUAL,
+                    costAmount = unsettled
+                )
+            )
+        }
+
+        // 记录当前累计值，供跨天后作为「昨天最后一次刷新」的基准
+        dataStore.edit {
+            it[KEY_TOTAL_COST] = totalCost.toString()
+            it[KEY_TOTAL_COST_DAY] = today
+        }
+    }
+
+    /**
+     * 官方「本月消费」卡片还没结算到今天时的兜底：用两次刷新之间的余额减少额估算今天未结算的部分。
+     *
+     * 只在「上次刷新也是今天」时使用，避免把跨了几天的余额差全部算到今天头上。
+     */
+    private suspend fun applyTodayCostFromBalanceDelta(currentTotal: Double) {
+        val snapshot = dataStore.data.first()
+        val lastTotal = snapshot[KEY_LAST_TOTAL_BALANCE] ?: return
+        // 只认 12 小时内的余额快照：跨天的差额可能包含昨天的花费，不能全算到今天
+        val lastAt = snapshot[KEY_LAST_REFRESH_AT] ?: return
+        if (System.currentTimeMillis() - lastAt > 12L * 60 * 60 * 1000) return
+
+        val delta = lastTotal - currentTotal
+        if (delta <= 0.005) return
+
+        val today = todayStr()
+        val settledToday = usageDao.getDailyCostExcludingResidual(today)
+        usageDao.deleteResidual(today)
+        val unsettled = delta - settledToday
+        if (unsettled <= 0.005) return
+
         usageDao.insert(
             UsageEntity(
                 timestamp = System.currentTimeMillis(),
                 date = today,
-                month = month,
+                month = monthOf(today),
                 model = MODEL_MONTH_RESIDUAL,
-                costAmount = residual
+                costAmount = unsettled
             )
         )
     }
@@ -265,9 +329,9 @@ class UsageRepository @Inject constructor(
                 val summaryResp = platformApi.getUserSummary("Bearer $token")
                 if (summaryResp.code == 0 && summaryResp.data?.bizData != null) {
                     val summary = summaryResp.data.bizData
-                    val normalBalance = summary.normalWallets.firstOrNull()?.balance ?: "0"
-                    val bonusBalance = summary.bonusWallets.firstOrNull()?.balance ?: "0"
-                    val currency = summary.normalWallets.firstOrNull()?.currency ?: "CNY"
+                    val normalBalance = summary.normalWallets?.firstOrNull()?.balance ?: "0"
+                    val bonusBalance = summary.bonusWallets?.firstOrNull()?.balance ?: "0"
+                    val currency = summary.normalWallets?.firstOrNull()?.currency ?: "CNY"
 
                     val cal = Calendar.getInstance()
                     val usageResult = fetchMonthlyUsage(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
@@ -277,17 +341,26 @@ class UsageRepository @Inject constructor(
                         fetchMonthlyUsage(prev.get(Calendar.YEAR), prev.get(Calendar.MONTH) + 1)
                     }
 
-                    // 官方本月累计消费（与官网「本月」卡片同源），用于当天费用延迟结算时反推今天
-                    val monthTotal = summary.monthlyCosts
-                        .firstOrNull { it.currency.equals(currency, ignoreCase = true) }
+                    // 官方「累计总消费」（total_costs，单调递增，与官网「今天/昨天」同源），
+                    // 今天花费 = 当前累计 − 今天零点前的累计（官方导出历史合计 / 上次刷新快照）
+                    val totalCost = summary.totalCosts
+                        ?.firstOrNull { it.currency.equals(currency, ignoreCase = true) }
                         ?.amount?.toDoubleOrNull()
-                        ?: summary.monthlyCosts.firstOrNull()?.amount?.toDoubleOrNull()
+                        ?: summary.totalCosts?.firstOrNull()?.amount?.toDoubleOrNull()
                         ?: 0.0
-                    if (monthTotal > 0.0) {
-                        applyTodayCostFromMonthTotal(
-                            monthTotal = monthTotal,
-                            endpointMonthTotal = usageResult.getOrDefault(0.0)
-                        )
+                    val currentTotal = normalBalance.toDoubleOrNull() ?: 0.0
+                    if (totalCost > 0.0) {
+                        applyTodayCostFromTotalCost(totalCost)
+                    } else {
+                        // 接口没给出累计消费时退回余额变化估算
+                        applyTodayCostFromBalanceDelta(currentTotal)
+                    }
+                    usageDao.deleteModelBefore(MODEL_BALANCE_DELTA, todayStr())
+                    usageDao.deleteSettledResiduals(todayStr())
+                    dataStore.edit {
+                        it[KEY_LAST_TOTAL_BALANCE] = currentTotal
+                        it[KEY_LAST_REFRESH_DATE] = todayStr()
+                        it[KEY_LAST_REFRESH_AT] = System.currentTimeMillis()
                     }
 
                     Result.success(
@@ -324,25 +397,18 @@ class UsageRepository @Inject constructor(
         result.onSuccess { response ->
             val info = response.balanceInfos.firstOrNull()
             val currentTotal = info?.totalBalance?.toDoubleOrNull() ?: return@onSuccess
-            val lastTotal = dataStore.data.first()[KEY_LAST_TOTAL_BALANCE] ?: currentTotal
-            val delta = lastTotal - currentTotal
+            val today = todayStr()
 
-            if (delta > 0.001) {
-                val today = todayStr()
-                usageDao.deleteByDateAndModel(today, "balance-delta")
-                usageDao.insert(
-                    UsageEntity(
-                        timestamp = System.currentTimeMillis(),
-                        date = today,
-                        month = monthOf(today),
-                        model = "balance-delta",
-                        totalTokens = 0,
-                        costAmount = delta
-                    )
-                )
+            // 只按「余额比上次刷新少了多少」补记今天尚未结算的部分，避免和真实费用重复
+            applyTodayCostFromBalanceDelta(currentTotal)
+            usageDao.deleteModelBefore(MODEL_BALANCE_DELTA, today)
+            usageDao.deleteSettledResiduals(today)
+
+            dataStore.edit {
+                it[KEY_LAST_TOTAL_BALANCE] = currentTotal
+                it[KEY_LAST_REFRESH_DATE] = today
+                it[KEY_LAST_REFRESH_AT] = System.currentTimeMillis()
             }
-
-            dataStore.edit { it[KEY_LAST_TOTAL_BALANCE] = currentTotal }
         }
         return result
     }
@@ -408,12 +474,54 @@ class UsageRepository @Inject constructor(
     /** all daily costs kept in local db (unbounded history) */
     suspend fun getAllDailyCosts(): List<DailyUsageSummary> = usageDao.getAllDailyCosts()
 
+    /**
+     * 每日消耗的「权威口径」：以官方导出（key_usage，天然按本地日期）为准，
+     * 导出没有覆盖到的日期（例如今天）回落到接口逐日数据 / 差额补记。
+     *
+     * 接口 usage/cost 的按日分桶是 UTC 边界，跨零点前后会和官方页面差一天，
+     * 所以历史日期一律以导出数据覆盖。
+     */
+    suspend fun getMergedDailyCosts(): List<DailyUsageSummary> {
+        val export = keyUsageDao.getDailyCosts().associate { it.date to it.costAmount }
+        val api = usageDao.getAllDailyCosts().associateBy { it.date }
+        val dates = (api.keys + export.keys).sorted()
+        return dates.map { date ->
+            val exportCost = export[date]
+            val apiRow = api[date]
+            DailyUsageSummary(
+                date = date,
+                totalTokens = apiRow?.totalTokens ?: 0L,
+                costAmount = if (exportCost != null && exportCost > 0.005) {
+                    exportCost
+                } else {
+                    apiRow?.costAmount ?: 0.0
+                }
+            )
+        }
+    }
+
     /** 按月汇总的消耗（预算执行记录用） */
     suspend fun getMonthlyCostTotals(): List<com.deepseek.balance.data.db.MonthlyCostTotal> =
         usageDao.getMonthlyCostTotals()
 
     /** all raw records for CSV export */
     suspend fun getAllRecords(): List<UsageEntity> = usageDao.getAllRecords()
+
+    /**
+     * 每日请求次数：历史同样以官方导出数据为准（接口分桶是 UTC 边界），
+     * 导出没有的日期（今天）回落到接口数据。
+     */
+    suspend fun getMergedDailyRequests(): List<DailyUsageSummary> {
+        val export = keyUsageDao.getDailyRequests().associate { it.date to it.requestCount }
+        val api = getDailyRequestList(null).associateBy { it.date }
+        val dates = (api.keys + export.keys).sorted()
+        return dates.map { date ->
+            val exportCount = export[date]
+            val apiRow = api[date]
+            val count = if (exportCount != null && exportCount > 0) exportCount else apiRow?.requestCount ?: 0L
+            DailyUsageSummary(date = date, totalTokens = count, costAmount = count.toDouble())
+        }
+    }
 
     // ===== 按 API Key 的用量（导入官方 amount CSV） =====
 
@@ -904,7 +1012,7 @@ class UsageRepository @Inject constructor(
     /** 近 days 天（含今天）的日均消耗；口径与趋势图一致（含 balance-delta 补差），按自然天数平均 */
     suspend fun getAvgDailyCost(days: Int = 7): Double {
         val fromDate = java.time.LocalDate.now().minusDays((days - 1).toLong()).toString()
-        val list = usageDao.getDailyCostListSince(fromDate)
+        val list = getMergedDailyCosts().filter { it.date >= fromDate }
         return list.sumOf { it.costAmount } / days
     }
 

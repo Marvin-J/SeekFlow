@@ -20,14 +20,17 @@ data class PlatformData<T>(
 // ===== 用户概览 (get_user_summary) =====
 
 data class UserSummary(
-    @SerializedName("current_token") val currentToken: Long,
-    @SerializedName("monthly_usage") val monthlyUsage: String,
-    @SerializedName("total_usage") val totalUsage: Long,
-    @SerializedName("normal_wallets") val normalWallets: List<WalletInfo>,
-    @SerializedName("bonus_wallets") val bonusWallets: List<WalletInfo>,
-    @SerializedName("total_available_token_estimation") val totalAvailableTokenEstimation: String,
-    @SerializedName("monthly_costs") val monthlyCosts: List<MonthlyCost>,
-    @SerializedName("monthly_token_usage") val monthlyTokenUsage: String
+    @SerializedName("current_token") val currentToken: Long = 0,
+    @SerializedName("monthly_usage") val monthlyUsage: String? = null,
+    @SerializedName("total_usage") val totalUsage: Long = 0,
+    @SerializedName("normal_wallets") val normalWallets: List<WalletInfo>? = null,
+    @SerializedName("bonus_wallets") val bonusWallets: List<WalletInfo>? = null,
+    @SerializedName("total_available_token_estimation") val totalAvailableTokenEstimation: String? = null,
+    /** 官方接口当前不返回该字段，保持可空避免解析后 NPE */
+    @SerializedName("monthly_costs") val monthlyCosts: List<MonthlyCost>? = null,
+    /** 累计总消费（单调递增），用于反推当天花费 */
+    @SerializedName("total_costs") val totalCosts: List<MonthlyCost>? = null,
+    @SerializedName("monthly_token_usage") val monthlyTokenUsage: String? = null
 )
 
 data class WalletInfo(

@@ -124,7 +124,9 @@ class AnalyticsViewModel @Inject constructor(
         if (budgetMap.isEmpty()) return emptyList()
 
         val spendMap = runCatching {
-            repository.getMonthlyCostTotals().associate { it.month to it.cost }
+            repository.getMergedDailyCosts()
+                .groupBy { it.date.take(7) }
+                .mapValues { (_, rows) -> rows.sumOf { it.costAmount } }
         }.getOrElse { emptyMap() }
 
         val installMonth = runCatching {
@@ -159,14 +161,8 @@ class AnalyticsViewModel @Inject constructor(
 
     /** 从本地库读上次已记录的数据（不发网络请求），用于打开页面立即有内容 */
     private suspend fun loadLocalData() {
-        dailyHistory = repository.getAllDailyCosts()
-        requestHistory = repository.getDailyRequestList(null).map {
-            DailyUsageSummary(
-                date = it.date,
-                totalTokens = it.requestCount,
-                costAmount = it.requestCount.toDouble()
-            )
-        }
+        dailyHistory = repository.getMergedDailyCosts()
+        requestHistory = repository.getMergedDailyRequests()
         val avgDailyCost = repository.getAvgDailyCost(14)
         val cached = widgetDataCache.getBalanceData()
         val balance = cached.totalBalance.toDoubleOrNull() ?: 0.0
@@ -262,16 +258,10 @@ class AnalyticsViewModel @Inject constructor(
                 // 获取分析数据
                 val avgDailyCost = repository.getAvgDailyCost(14)
                 val daysRemaining = if (avgDailyCost > 0.0001) (balance / avgDailyCost).toInt() else 0
-                val trendData = repository.getAllDailyCosts()
+                val trendData = repository.getMergedDailyCosts()
                 dailyHistory = trendData
 
-                requestHistory = repository.getDailyRequestList(null).map {
-                    DailyUsageSummary(
-                        date = it.date,
-                        totalTokens = it.requestCount,
-                        costAmount = it.requestCount.toDouble()
-                    )
-                }
+                requestHistory = repository.getMergedDailyRequests()
                 val range = _state.value.trendRange
                 val keySummaries = repository.getKeySummary(range.startDate(), range.endDate())
                 val projectSummaries = repository.getProjectSummary(range.startDate(), range.endDate())

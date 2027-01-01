@@ -43,6 +43,28 @@ interface KeyUsageDao {
     @Query("SELECT * FROM key_usage ORDER BY date ASC")
     suspend fun getAll(): List<KeyUsageEntity>
 
+    /** 区间内按天汇总的金额（官方导出数据，日期为本地时区，作为每日消耗的准确来源） */
+    @Query("""
+        SELECT date, SUM(costAmount) as costAmount
+        FROM key_usage
+        GROUP BY date
+        ORDER BY date ASC
+    """)
+    suspend fun getDailyCosts(): List<DailyKeyCost>
+
+    /** 按天汇总的请求次数（官方导出数据，日期为本地时区） */
+    @Query("""
+        SELECT date, SUM(requestCount) as requestCount
+        FROM key_usage
+        GROUP BY date
+        ORDER BY date ASC
+    """)
+    suspend fun getDailyRequests(): List<DailyKeyRequests>
+
+    /** 指定日期之前（不含当天）的累计金额，作为「今天花了多少」的基准 */
+    @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM key_usage WHERE date < :date")
+    suspend fun getCostBefore(date: String): Double
+
     /** 区间内按 API Key + 项目汇总 */
     @Query("""
         SELECT apiKey,
@@ -71,8 +93,17 @@ interface KeyUsageDao {
     suspend fun getProjectSummaryBetween(fromDate: String, toDate: String): List<ProjectUsageSummary>
 }
 
-data class KeyUsageSummary(
-    val apiKey: String,
+data class DailyKeyCost(
+    val date: String,
+    val costAmount: Double
+)
+
+data class DailyKeyRequests(
+    val date: String,
+    val requestCount: Long
+)
+
+data class KeyUsageSummary(    val apiKey: String,
     val projectName: String,
     val costAmount: Double,
     val totalTokens: Long,

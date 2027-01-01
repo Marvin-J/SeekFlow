@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="docs/hero.svg" width="420" alt="SeekFlow"/>
 </p>
 
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=flat-square&logo=kotlin" alt="Kotlin"/>
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose" alt="Compose"/>
   <img src="https://img.shields.io/badge/License-MIT-00B8D9?style=flat-square" alt="License"/>
-  <img src="https://img.shields.io/badge/Version-2.6.7-blue?style=flat-square" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-2.7.0-blue?style=flat-square" alt="Version"/>
 </p>
 
 ---
@@ -26,11 +26,11 @@
 > 原版（2.0 系列）只做「余额 + 最近 7 天 Token」这一件事；本分支围绕「钱到底花在哪个 Key、哪个项目上」做了完整重建：
 > 接入 DeepSeek 官方导出接口、增加分析页、重做概览与小组件、把打开即加载改成缓存优先的静默刷新。
 >
-> 当前版本：**2.6.7（versionCode 33）**
+> 当前版本：**2.7.0（versionCode 36）**
 
-## 2.6.7 与原版 2.0 的差异
+## 2.7.0 与原版 2.0 的差异
 
-| 维度 | 原版 2.0 | 本版本 2.6.7 |
+| 维度 | 原版 2.0 | 本版本 2.7.0 |
 |:---|:---|:---|
 | **数据维度** | 余额 + 按模型（V4 Flash / V4 Pro）Token | 余额 + **按日 / 按 API Key / 按项目** 三个维度，金额、Token、请求次数齐全 |
 | **历史深度** | 只有近 7 天 | 自动同步近 **12 个月**，可查「全部历史」 |
@@ -58,13 +58,13 @@
   <sub>2.0：概览页是 V4 Flash / V4 Pro 两张模型卡 + 7 天 Token 柱图；分析页只有 30 天折线和模型占比；设置页只有 API Key、User Token、阈值三项。</sub>
 </p>
 
-2.6.7 的变化：
+2.7.0 的变化：
 
 - 概览页把模型卡换成了统一的余额卡 + 当日 / 本周 / 本月消耗，柱图改为**金额**并铺满宽度（不需要左右拖动），下方新增本月预算与近 12 个月趋势。
 - 分析页去掉模型占比，换成**按 API Key、按项目**的真实花费排行，趋势支持 6 种自然周期并标注关键数值。
 - 设置页新增月度预算、自动同步 Key 用量、导入官方 CSV，并保留原有的阈值提醒；页面底部显示当前版本号。
 
-### 2.6.7 界面（实机截图）
+### 2.7.0 界面（实机截图）
 
 <p align="center">
   <img src="docs/overview-2.5.jpg" width="46%" alt="概览页"/>
@@ -237,6 +237,8 @@ cd SeekFlow
 
 | 版本 | 主要变化 |
 |:---|:---|
+| 2.7.0 | 当天金额改由官方导出「今天」的行与「累计总消费 − 导出历史合计」取大值确定，修正一直比官网偏少的问题；导出同步跨天自动重跑，保证基准（历史合计）始终最新；概览 / 分析页在前台时每 60 秒静默刷新 |
+| 2.6.9 | 清理历史月份被接口 UTC 分桶污染的「幽灵金额」（缺少导出记录的日期按 0 处理）；当天基准不再缓存 |
 | 2.6.7 | 修复 `UserSummary.monthly_costs` 不存在导致的解析 NPE；当天金额改用官方累计总消费 `total_costs` 求差；每日请求次数改用导出数据；趋势改为近 12 个月滚动 |
 | 2.6.6 | 历史每日金额改以官方导出为准（修复接口 UTC 分桶导致「差一天」） |
 | 2.6.5 | 近 12 个月滚动窗口（修复跨年后趋势归零）；当天余额兜底窗口放宽到 12 小时 |

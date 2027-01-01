@@ -65,6 +65,10 @@ interface KeyUsageDao {
     @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM key_usage WHERE date < :date")
     suspend fun getCostBefore(date: String): Double
 
+    /** 指定当天的导出金额（导出包覆盖到今天时才有值） */
+    @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM key_usage WHERE date = :date")
+    suspend fun getCostOn(date: String): Double
+
     /** 区间内按 API Key + 项目汇总 */
     @Query("""
         SELECT apiKey,

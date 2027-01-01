@@ -54,8 +54,8 @@ class UsageRepository @Inject constructor(
         val KEY_LAST_REFRESH_AT = longPreferencesKey("last_refresh_at")
         val KEY_TOTAL_COST = stringPreferencesKey("total_cost")
         val KEY_TOTAL_COST_DAY = stringPreferencesKey("total_cost_day")
-        val KEY_DAY_BASELINE = stringPreferencesKey("day_baseline")
-        val KEY_DAY_BASELINE_DATE = stringPreferencesKey("day_baseline_date")
+        val KEY_DAY_BASELINE = stringPreferencesKey("day_baseline_v2")
+        val KEY_DAY_BASELINE_DATE = stringPreferencesKey("day_baseline_date_v2")
 
         const val MODEL_FLASH = "deepseek-v4-flash"
         const val MODEL_PRO = "deepseek-v4-pro"
@@ -243,34 +243,38 @@ class UsageRepository @Inject constructor(
         val today = todayStr()
         val snapshot = dataStore.data.first()
 
-        var baseline = snapshot[KEY_DAY_BASELINE]
-            ?.toDoubleOrNull()
-            ?.takeIf { snapshot[KEY_DAY_BASELINE_DATE] == today }
+        // 接口「当天」分桶按 UTC 切，且结算明显滞后（实测只给出真实值得四成左右），
+        // 只能作为兜底；当天金额优先用官方导出里今天的行，其次用累计总消费差值反推。
+        val settledToday = usageDao.getDailyCostExcludingResidual(today)
+        val exportToday = runCatching { keyUsageDao.getCostOn(today) }.getOrDefault(0.0)
+        val exportHistory = runCatching { keyUsageDao.getCostBefore(today) }.getOrDefault(0.0)
+        val diffToday = if (exportHistory > 0.0 && totalCost >= exportHistory) {
+            totalCost - exportHistory
+        } else {
+            null
+        }
 
-        if (baseline == null) {
-            val exportBaseline = runCatching { keyUsageDao.getCostBefore(today) }.getOrDefault(0.0)
-            val lastCost = snapshot[KEY_TOTAL_COST]?.toDoubleOrNull()
-            val lastDay = snapshot[KEY_TOTAL_COST_DAY]
-            val yesterday = java.time.LocalDate.now().minusDays(1).toString()
+        val lastCost = snapshot[KEY_TOTAL_COST]?.toDoubleOrNull()
+        val lastDay = snapshot[KEY_TOTAL_COST_DAY]
+        val yesterday = java.time.LocalDate.now().minusDays(1).toString()
 
-            // 取两个候选里较大的那个，避免导出/快照滞后导致今天被多算
-            baseline = listOfNotNull(
-                exportBaseline.takeIf { it > 0.0 && it <= totalCost },
-                lastCost.takeIf { lastCost != null && (lastDay == today || lastDay == yesterday) && lastCost!! <= totalCost }
-            ).maxOrNull() ?: totalCost
-
-            dataStore.edit {
-                it[KEY_DAY_BASELINE] = baseline.toString()
-                it[KEY_DAY_BASELINE_DATE] = today
+        val todayCost = when {
+            // 导出已覆盖今天（导出包按本地日期，且当天部分也能取到）：和累计差值取大，避免导出落后
+            diffToday != null -> maxOf(diffToday, exportToday)
+            // 没有累计值可用时，用上次刷新时的累计值兜底
+            else -> {
+                val baseline = lastCost
+                    .takeIf { lastCost != null && lastDay == yesterday && lastCost!! <= totalCost }
+                    ?: (totalCost - settledToday).takeIf { settledToday > 0.0 }
+                    ?: totalCost
+                maxOf((totalCost - baseline).coerceAtLeast(0.0), settledToday, exportToday)
             }
         }
 
-        val todayCost = (totalCost - baseline).coerceAtLeast(0.0)
-        val settledToday = usageDao.getDailyCostExcludingResidual(today)
-
         usageDao.deleteResidual(today)
+        // 差额补记行的作用：让「接口已结算（可能偏少）」+「补记」恰好等于官方当天的真实金额
         val unsettled = todayCost - settledToday
-        if (unsettled > 0.005) {
+        if (kotlin.math.abs(unsettled) > 0.005) {
             usageDao.insert(
                 UsageEntity(
                     timestamp = System.currentTimeMillis(),
@@ -326,6 +330,9 @@ class UsageRepository @Inject constructor(
 
         if (token.isNotBlank()) {
             return try {
+                // 先把官方导出同步一遍（受节流/跨天控制），当天金额要靠「累计总消费 − 导出历史合计」求差，
+                // 历史没同步完整的话今天就会被算大或算小
+                runCatching { autoSyncKeyExportIfNeeded() }
                 val summaryResp = platformApi.getUserSummary("Bearer $token")
                 if (summaryResp.code == 0 && summaryResp.data?.bizData != null) {
                     val summary = summaryResp.data.bizData
@@ -482,20 +489,29 @@ class UsageRepository @Inject constructor(
      * 所以历史日期一律以导出数据覆盖。
      */
     suspend fun getMergedDailyCosts(): List<DailyUsageSummary> {
-        val export = keyUsageDao.getDailyCosts().associate { it.date to it.costAmount }
+        val exportRows = keyUsageDao.getDailyCosts()
+        val export = exportRows.associate { it.date to it.costAmount }
+        // 官方导出已覆盖的月份：这些月份里没有导出记录的日期就是真 0，不能再掺接口数据
+        // （接口按 UTC 分桶，会给出导出里不存在的「幽灵金额」，把历史月份算多）
+        val exportMonths = exportRows.map { it.date.take(7) }.toSet()
         val api = usageDao.getAllDailyCosts().associateBy { it.date }
         val dates = (api.keys + export.keys).sorted()
+        val today = java.time.LocalDate.now().toString()
         return dates.map { date ->
             val exportCost = export[date]
             val apiRow = api[date]
+            val cost = when {
+                // 今天永远用「接口已结算 + 累计总消费反推的未结算部分」（必要时和导出里今天的行取大）：
+                // 导出包里当天的行只到请求那一刻，直接用会比官网少一截
+                date >= today -> maxOf(apiRow?.costAmount ?: 0.0, exportCost ?: 0.0)
+                exportCost != null && exportCost > 0.005 -> exportCost
+                exportMonths.contains(date.take(7)) -> 0.0
+                else -> apiRow?.costAmount ?: 0.0
+            }
             DailyUsageSummary(
                 date = date,
                 totalTokens = apiRow?.totalTokens ?: 0L,
-                costAmount = if (exportCost != null && exportCost > 0.005) {
-                    exportCost
-                } else {
-                    apiRow?.costAmount ?: 0.0
-                }
+                costAmount = cost
             )
         }
     }
@@ -691,13 +707,22 @@ class UsageRepository @Inject constructor(
         return if (utf8.contains('\uFFFD')) String(bytes, charset("GBK")) else utf8
     }
 
-    /** 每 6 小时最多自动同步一次 */
+    /** 每 6 小时最多自动同步一次；跨天后立刻重新同步，保证「今天」的基准（历史合计）是最新的 */
     suspend fun autoSyncKeyExportIfNeeded(months: Int = 12): Boolean {
         val prefs = dataStore.data.first()
         if ((prefs[KEY_USER_TOKEN] ?: "").isBlank()) return false
         val last = prefs[KEY_KEY_SYNC_AT] ?: 0L
+        val lastDay = if (last > 0L) {
+            java.time.Instant.ofEpochMilli(last)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate()
+                .toString()
+        } else {
+            ""
+        }
         val hasRows = keyUsageDao.getAll().isNotEmpty()
-        if (hasRows && System.currentTimeMillis() - last < 6 * 60 * 60 * 1000L) return false
+        val dayChanged = lastDay != todayStr()
+        if (hasRows && !dayChanged && System.currentTimeMillis() - last < 6 * 60 * 60 * 1000L) return false
         val report = syncKeyUsageFromExport(months)
         val ok = report.startsWith("同步完成")
         if (ok) dataStore.edit { it[KEY_KEY_SYNC_AT] = System.currentTimeMillis() }

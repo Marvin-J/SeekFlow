@@ -15,8 +15,8 @@ android {
         applicationId = "com.deepseek.balance"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "2.6.7"
+        versionCode = 36
+        versionName = "2.7.0"
     }
 
     buildTypes {

@@ -19,6 +19,25 @@ interface UsageDao {
     @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records WHERE date = :date")
     suspend fun getDailyCost(date: String): Double
 
+    /** 指定日期 + 模型已记录的费用（接口当天费用延迟结算时用于保留旧值） */
+    @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records WHERE date = :date AND model = :model")
+    suspend fun getCostByDateAndModel(date: String, model: String): Double
+
+    /** 指定日期已记录的真实费用（不含差额补记行，用于判断官方当天费用是否已结算） */
+    @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records WHERE date = :date AND model != 'month-residual'")
+    suspend fun getDailyCostExcludingResidual(date: String): Double
+
+    /** 删除指定日期的「月度差额补记」行 */
+    @Query("DELETE FROM usage_records WHERE date = :date AND model = 'month-residual'")
+    suspend fun deleteResidual(date: String)
+
+    /** 指定月份里除某天以外的已记录费用（不含差额补记行） */
+    @Query("""
+        SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records
+        WHERE date LIKE :month || '-%' AND date != :excludeDate AND model != 'month-residual'
+    """)
+    suspend fun getMonthCostExcluding(month: String, excludeDate: String): Double
+
     /** 查询指定月份的总消耗；按 date 前缀统计，兼容量为空的旧记录，口径与全年趋势一致 */
     @Query("SELECT COALESCE(SUM(costAmount), 0.0) FROM usage_records WHERE date LIKE :month || '-%'")
     suspend fun getMonthlyCost(month: String): Double
@@ -57,7 +76,7 @@ interface UsageDao {
     @Query("""
         SELECT model, SUM(costAmount) as costAmount, SUM(totalTokens) as totalTokens
         FROM usage_records
-        WHERE date >= :fromDate AND model != 'balance-delta'
+        WHERE date >= :fromDate AND model != 'balance-delta' AND model != 'month-residual'
         GROUP BY model
     """)
     suspend fun getModelCostSince(fromDate: String): List<ModelCostSummary>

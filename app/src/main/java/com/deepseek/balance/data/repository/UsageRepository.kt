@@ -23,6 +23,8 @@ import com.deepseek.balance.util.OfficialCsvImporter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -52,10 +54,27 @@ class UsageRepository @Inject constructor(
         const val MODEL_FLASH = "deepseek-v4-flash"
         const val MODEL_PRO = "deepseek-v4-pro"
         const val MODEL_CHAT_REASONER = "deepseek-chat & deepseek-reasoner"
+
+        /** 官方月度总额与逐日明细对不上时的「差额补记」行，用于保证当日/本月金额与官方一致 */
+        const val MODEL_MONTH_RESIDUAL = "month-residual"
     }
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    private val monthFormat = SimpleDateFormat("yyyy-MM", Locale.getDefault())
+    // 日期字符串统一由 java.time 生成：不可变、线程安全。
+    // 之前共用 SimpleDateFormat 实例，多协程并发格式化时会写出错误日期（跨天、跨月时尤其明显）。
+    private fun todayStr(): String = java.time.LocalDate.now().toString()
+
+    private fun monthOf(date: String = todayStr()): String = date.take(7)
+
+    /** 本地时区偏移（秒），与官方导出接口的 tz 参数一致 */
+    private fun tzOffsetSeconds(): Int =
+        TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
+
+    /** 用量接口的时区参数（与官方前端一致；缺省时服务端按 UTC 分日，跨零点和跨年都会错位） */
+    private fun tzParams(extra: Map<String, String> = emptyMap()): Map<String, String> =
+        extra + ("tz" to tzOffsetSeconds().toString())
+
+    /** 串行化「先删后插」的写入，避免概览 / 分析 / 小组件并发刷新时出现重复行或瞬时清空 */
+    private val usageWriteMutex = Mutex()
 
     val apiKey: Flow<String> = dataStore.data.map { it[KEY_API_KEY] ?: "" }
 
@@ -103,28 +122,31 @@ class UsageRepository @Inject constructor(
         }
     }
 
-    suspend fun fetchMonthlyUsage(year: Int, month: Int): Result<Unit> {
-        return try {
+    suspend fun fetchMonthlyUsage(year: Int, month: Int): Result<Double> = usageWriteMutex.withLock {
+        try {
             val token = dataStore.data.first()[KEY_USER_TOKEN] ?: ""
             if (token.isBlank()) {
-                return Result.failure(Exception("Please set User Token first"))
+                return@withLock Result.failure(Exception("Please set User Token first"))
             }
 
             val auth = "Bearer $token"
-            val amountResp = platformApi.getUsageAmount(auth, month, year)
-            val costResp = platformApi.getUsageCost(auth, month, year)
+            // 传本地时区偏移：不传时服务端按 UTC 分日，北京时间 0:00–8:00 的用量会落到前一天，
+            // 跨年那一刻查「本月」甚至会整月为空，导致当日 / 本月 / 全年全部显示 0。
+            val tz = tzOffsetSeconds()
+            var amountResp = platformApi.getUsageAmount(auth, month, year, tz)
+            var costResp = platformApi.getUsageCost(auth, month, year, tz)
+            if (amountResp.code != 0) {
+                // 万一接口不接受 tz 参数，退回不带时区的旧调用，避免整个刷新直接失败
+                amountResp = platformApi.getUsageAmount(auth, month, year, null)
+                costResp = platformApi.getUsageCost(auth, month, year, null)
+            }
 
             if (amountResp.code != 0) {
-                return Result.failure(Exception("Failed to fetch usage amount: ${amountResp.msg}"))
-            }
-            if (costResp.code != 0) {
-                return Result.failure(Exception("Failed to fetch usage cost: ${costResp.msg}"))
+                return@withLock Result.failure(Exception("Failed to fetch usage amount: ${amountResp.msg}"))
             }
 
-            val amountData = amountResp.data?.bizData
             val costDataList = costResp.data?.bizData
             val costMap = mutableMapOf<String, Double>()
-
             costDataList?.forEach { currencyData ->
                 currencyData.days.forEach { day ->
                     day.data.forEach { modelUsage ->
@@ -135,9 +157,13 @@ class UsageRepository @Inject constructor(
                     }
                 }
             }
+            // 费用接口失败不阻断 token 入库，但当天/当月金额要保留库中原值，不能写成 0
+            val costAvailable = costResp.code == 0
 
-            val monthStr = String.format("%04d-%02d", year, month)
-            amountData?.days?.forEach { day ->
+            val monthStr = String.format(Locale.US, "%04d-%02d", year, month)
+            val datesWithRealCost = mutableSetOf<String>()
+
+            amountResp.data?.bizData?.days?.forEach { day ->
                 day.data.forEach { modelUsage ->
                     var promptTokens = 0L
                     var cacheHit = 0L
@@ -156,7 +182,13 @@ class UsageRepository @Inject constructor(
                     }
                     val inputTokens = promptTokens + cacheHit + cacheMiss
                     val totalTokens = inputTokens + responseTokens
-                    val cost = costMap["${day.date}|${modelUsage.model}"] ?: 0.0
+
+                    val key = "${day.date}|${modelUsage.model}"
+                    val apiCost = costMap[key]
+                    if (apiCost != null) datesWithRealCost.add(day.date)
+                    // 官方当天费用是延迟结算的：接口没返回该天费用时沿用库里已有值，避免把 0.42 覆盖成 0
+                    val cost = apiCost
+                        ?: usageDao.getCostByDateAndModel(day.date, modelUsage.model)
 
                     usageDao.deleteByDateAndModel(day.date, modelUsage.model)
                     usageDao.insert(
@@ -176,10 +208,53 @@ class UsageRepository @Inject constructor(
                 }
             }
 
-            Result.success(Unit)
+            // 官方已给出这些天的真实费用，差额补记行就不需要了，避免重复计入
+            datesWithRealCost.forEach { usageDao.deleteResidual(it) }
+
+            if (!costAvailable) {
+                return@withLock Result.failure(Exception("Failed to fetch usage cost: ${costResp.msg}"))
+            }
+            Result.success(costMap.values.sum())
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * 官方「本月消费」与逐日明细的差额补记到当天。
+     *
+     * 官方 usage/cost 的当天数据存在结算延迟（常见表现：token 已经统计到，但费用当天一直是 0，
+     * 官网「今天」卡片却已经有金额）。这里用 get_user_summary 的本月累计消费反推当天金额：
+     * 当月总额 − 除今天以外各日已记录费用 = 今天的金额。
+     */
+    private suspend fun applyTodayCostFromMonthTotal(monthTotal: Double, endpointMonthTotal: Double) {
+        if (monthTotal <= 0.0) return
+        // 口径校验：接口逐日合计不应大于官方月度总额，差太多说明单位/币种不一致，直接跳过
+        if (endpointMonthTotal > 0.0 && monthTotal < endpointMonthTotal * 0.5) return
+
+        val today = todayStr()
+        val month = monthOf(today)
+        // 官方当天费用已经结算，就不再补记（补记行本身不计入这里）
+        if (usageDao.getDailyCostExcludingResidual(today) > 0.005) {
+            usageDao.deleteResidual(today)
+            return
+        }
+
+        val otherDays = usageDao.getMonthCostExcluding(month, today)
+        val residual = monthTotal - otherDays
+        if (residual <= 0.005 || residual > monthTotal) return
+
+        // 每次刷新都按最新总额重算，当天继续产生的用量能实时反映出来
+        usageDao.deleteResidual(today)
+        usageDao.insert(
+            UsageEntity(
+                timestamp = System.currentTimeMillis(),
+                date = today,
+                month = month,
+                model = MODEL_MONTH_RESIDUAL,
+                costAmount = residual
+            )
+        )
     }
 
     suspend fun refreshAndRecord(): Result<BalanceResponse> {
@@ -192,16 +267,35 @@ class UsageRepository @Inject constructor(
                     val summary = summaryResp.data.bizData
                     val normalBalance = summary.normalWallets.firstOrNull()?.balance ?: "0"
                     val bonusBalance = summary.bonusWallets.firstOrNull()?.balance ?: "0"
+                    val currency = summary.normalWallets.firstOrNull()?.currency ?: "CNY"
 
                     val cal = Calendar.getInstance()
-                    fetchMonthlyUsage(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+                    val usageResult = fetchMonthlyUsage(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+                    // 月初再补一次上月：官方上一月最后一天的费用常常延迟到跨月后才结算
+                    if (cal.get(Calendar.DAY_OF_MONTH) <= 3) {
+                        val prev = Calendar.getInstance().apply { add(Calendar.MONTH, -1) }
+                        fetchMonthlyUsage(prev.get(Calendar.YEAR), prev.get(Calendar.MONTH) + 1)
+                    }
+
+                    // 官方本月累计消费（与官网「本月」卡片同源），用于当天费用延迟结算时反推今天
+                    val monthTotal = summary.monthlyCosts
+                        .firstOrNull { it.currency.equals(currency, ignoreCase = true) }
+                        ?.amount?.toDoubleOrNull()
+                        ?: summary.monthlyCosts.firstOrNull()?.amount?.toDoubleOrNull()
+                        ?: 0.0
+                    if (monthTotal > 0.0) {
+                        applyTodayCostFromMonthTotal(
+                            monthTotal = monthTotal,
+                            endpointMonthTotal = usageResult.getOrDefault(0.0)
+                        )
+                    }
 
                     Result.success(
                         BalanceResponse(
                             isAvailable = true,
                             balanceInfos = listOf(
                                 BalanceInfo(
-                                    currency = summary.normalWallets.firstOrNull()?.currency ?: "CNY",
+                                    currency = currency,
                                     totalBalance = String.format(
                                         "%.2f",
                                         normalBalance.toDoubleOrNull() ?: 0.0
@@ -234,14 +328,13 @@ class UsageRepository @Inject constructor(
             val delta = lastTotal - currentTotal
 
             if (delta > 0.001) {
-                val today = dateFormat.format(Date())
-                val month = monthFormat.format(Date())
+                val today = todayStr()
                 usageDao.deleteByDateAndModel(today, "balance-delta")
                 usageDao.insert(
                     UsageEntity(
                         timestamp = System.currentTimeMillis(),
                         date = today,
-                        month = month,
+                        month = monthOf(today),
                         model = "balance-delta",
                         totalTokens = 0,
                         costAmount = delta
@@ -254,27 +347,27 @@ class UsageRepository @Inject constructor(
         return result
     }
 
-    suspend fun getDailyCost(date: String = dateFormat.format(Date())): Double {
+    suspend fun getDailyCost(date: String = todayStr()): Double {
         return usageDao.getDailyCost(date)
     }
 
-    suspend fun getMonthlyCost(month: String = monthFormat.format(Date())): Double {
+    suspend fun getMonthlyCost(month: String = monthOf()): Double {
         return usageDao.getMonthlyCost(month)
     }
 
-    suspend fun getDailyTotalTokens(date: String = dateFormat.format(Date())): Long {
+    suspend fun getDailyTotalTokens(date: String = todayStr()): Long {
         return usageDao.getDailyTotalTokens(date)
     }
 
-    suspend fun getMonthlyTotalTokens(month: String = monthFormat.format(Date())): Long {
+    suspend fun getMonthlyTotalTokens(month: String = monthOf()): Long {
         return usageDao.getMonthlyTotalTokens(month)
     }
 
-    suspend fun getDailyModelTokens(model: String, date: String = dateFormat.format(Date())): Long {
+    suspend fun getDailyModelTokens(model: String, date: String = todayStr()): Long {
         return usageDao.getDailyModelTokens(date, model)
     }
 
-    suspend fun getMonthlyModelTokens(model: String, month: String = monthFormat.format(Date())): Long {
+    suspend fun getMonthlyModelTokens(model: String, month: String = monthOf()): Long {
         return usageDao.getMonthlyModelTokens(month, model)
     }
 
@@ -288,12 +381,13 @@ class UsageRepository @Inject constructor(
         outputTokens: Long,
         costAmount: Double
     ) {
-        val now = Date()
+        val now = System.currentTimeMillis()
+        val today = todayStr()
         usageDao.insert(
             UsageEntity(
-                timestamp = now.time,
-                date = dateFormat.format(now),
-                month = monthFormat.format(now),
+                timestamp = now,
+                date = today,
+                month = monthOf(today),
                 model = model,
                 inputTokens = inputTokens,
                 outputTokens = outputTokens,
@@ -307,9 +401,7 @@ class UsageRepository @Inject constructor(
 
     /** 鑾峰彇鏈€杩慛澶╃殑姣忔棩娑堣€楀垪琛紙涓嶉€氳繃Flow锛岀洿鎺ヨ繑鍥烇級 */
     suspend fun getDailyCostList(days: Int = 30): List<DailyUsageSummary> {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -days)
-        val fromDate = dateFormat.format(cal.time)
+        val fromDate = java.time.LocalDate.now().minusDays(days.toLong()).toString()
         return usageDao.getDailyCostListSince(fromDate)
     }
 
@@ -385,7 +477,12 @@ class UsageRepository @Inject constructor(
             var end = minOf(monthEnd, todayMidnight)
             if (end <= start) end = minOf(monthEnd, start + 86_400)
 
-            val monthLabel = dateFormat.format(monthCal.time).take(7)
+            val monthLabel = String.format(
+                Locale.US,
+                "%04d-%02d",
+                monthCal.get(Calendar.YEAR),
+                monthCal.get(Calendar.MONTH) + 1
+            )
             val response = runCatching {
                 platformApi.exportUsage(auth, start, end, tzSeconds)
             }.getOrNull()
@@ -421,7 +518,15 @@ class UsageRepository @Inject constructor(
                     timeInMillis = monthCal.timeInMillis
                     add(Calendar.MONTH, 1)
                     add(Calendar.DAY_OF_MONTH, -1)
-                }.let { dateFormat.format(it.time) }
+                }.let {
+                    String.format(
+                        Locale.US,
+                        "%04d-%02d-%02d",
+                        it.get(Calendar.YEAR),
+                        it.get(Calendar.MONTH) + 1,
+                        it.get(Calendar.DAY_OF_MONTH)
+                    )
+                }
                 keyUsageDao.deleteRange(monthStart, monthLastDay)
 
                 parsed.rows.forEach { row ->
@@ -528,7 +633,7 @@ class UsageRepository @Inject constructor(
         val month0 = cal0.get(Calendar.MONTH) + 1
 
         val baseline = runCatching {
-            platformApi.getUsageAmountRaw(auth, month0, year0, emptyMap())
+            platformApi.getUsageAmountRaw(auth, month0, year0, tzParams())
         }.getOrNull() ?: return "请求基线数据失败，请检查网络或 Token"
         val baseBody = baseline.body()?.string().orEmpty()
 
@@ -538,7 +643,7 @@ class UsageRepository @Inject constructor(
         for (candidate in keyParamCandidates) {
             val label = candidate.entries.joinToString("&") { "${it.key}=${it.value}" }
             val response = runCatching {
-                platformApi.getUsageAmountRaw(auth, month0, year0, candidate)
+                platformApi.getUsageAmountRaw(auth, month0, year0, tzParams(candidate))
             }.getOrNull()
 
             if (response == null) {
@@ -578,7 +683,7 @@ class UsageRepository @Inject constructor(
             val month = cal.get(Calendar.MONTH) + 1
 
             val body = runCatching {
-                platformApi.getUsageAmountRaw(auth, month, year, params)
+                platformApi.getUsageAmountRaw(auth, month, year, tzParams(params))
             }.getOrNull()?.let { if (it.isSuccessful) it.body()?.string() else null } ?: continue
 
             savedRows += storeKeyUsageJson(body)
@@ -675,9 +780,7 @@ class UsageRepository @Inject constructor(
     suspend fun getDailyRequestList(days: Int?): List<com.deepseek.balance.data.db.DailyRequest> {
         val all = usageDao.getAllDailyRequests()
         if (days == null) return all
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -(days - 1))
-        val fromDate = dateFormat.format(cal.time)
+        val fromDate = java.time.LocalDate.now().minusDays((days - 1).toLong()).toString()
         return all.filter { it.date >= fromDate }
     }
 
@@ -765,28 +868,28 @@ class UsageRepository @Inject constructor(
         }
 
         val (year, month) = yearMonth(0)
-        dump("usage/amount $year-$month") {
-            platformApi.getUsageAmountRaw(auth, month, year, emptyMap())
+        dump("usage/amount $year-$month（tz=${tzOffsetSeconds()}）") {
+            platformApi.getUsageAmountRaw(auth, month, year, tzParams())
         }
-        dump("usage/cost $year-$month") {
-            platformApi.getUsageCostRaw(auth, month, year, emptyMap())
+        dump("usage/cost $year-$month（tz=${tzOffsetSeconds()}）") {
+            platformApi.getUsageCostRaw(auth, month, year, tzParams())
         }
 
         listOf(1, 6, 12, 24).forEach { ago ->
             val (y, m) = yearMonth(ago)
             dump("usage/amount $y-$m（回溯 $ago 个月）") {
-                platformApi.getUsageAmountRaw(auth, m, y, emptyMap())
+                platformApi.getUsageAmountRaw(auth, m, y, tzParams())
             }
         }
 
         dump("usage/amount 尝试 api_key_id=1") {
-            platformApi.getUsageAmountRaw(auth, month, year, mapOf("api_key_id" to "1"))
+            platformApi.getUsageAmountRaw(auth, month, year, tzParams(mapOf("api_key_id" to "1")))
         }
         dump("usage/amount 尝试 api_key_ids=1") {
-            platformApi.getUsageAmountRaw(auth, month, year, mapOf("api_key_ids" to "1"))
+            platformApi.getUsageAmountRaw(auth, month, year, tzParams(mapOf("api_key_ids" to "1")))
         }
         dump("usage/amount 尝试 project_id=1") {
-            platformApi.getUsageAmountRaw(auth, month, year, mapOf("project_id" to "1"))
+            platformApi.getUsageAmountRaw(auth, month, year, tzParams(mapOf("project_id" to "1")))
         }
 
         return report.toString()
@@ -794,17 +897,13 @@ class UsageRepository @Inject constructor(
 
     /** 鑾峰彇鎸夋ā鍨嬫眹鎬荤殑娑堣垂 */
     suspend fun getModelCosts(days: Int = 30): List<ModelCostSummary> {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -days)
-        val fromDate = dateFormat.format(cal.time)
+        val fromDate = java.time.LocalDate.now().minusDays(days.toLong()).toString()
         return usageDao.getModelCostSince(fromDate)
     }
 
     /** 近 days 天（含今天）的日均消耗；口径与趋势图一致（含 balance-delta 补差），按自然天数平均 */
     suspend fun getAvgDailyCost(days: Int = 7): Double {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -(days - 1))
-        val fromDate = dateFormat.format(cal.time)
+        val fromDate = java.time.LocalDate.now().minusDays((days - 1).toLong()).toString()
         val list = usageDao.getDailyCostListSince(fromDate)
         return list.sumOf { it.costAmount } / days
     }
